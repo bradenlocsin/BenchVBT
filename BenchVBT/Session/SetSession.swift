@@ -1,0 +1,222 @@
+import Foundation
+import Observation
+import SwiftData
+import VBTCore
+import WatchKit
+
+/// State for the set in progress: wires sensors → detector → live UI, haptics and saving.
+@MainActor
+@Observable
+final class SetSession {
+    enum Phase { case idle, starting, running }
+
+    /// One per app: the phone can start/end sets via WatchSync and the app delegate.
+    static let shared = SetSession()
+
+    let workout = WorkoutManager()
+
+    private(set) var phase: Phase = .idle
+    private(set) var weightLb: Double = 225
+    private(set) var exercise: Exercise = .benchPress
+    private(set) var thresholdPercent: Double = 20
+    private(set) var repCount = 0
+    private(set) var lastMCV: Double?
+    private(set) var bestMCV: Double?
+    private(set) var dropPercent: Double?
+    private(set) var rackIt = false
+    private(set) var sourceLabel = ""
+    private(set) var statusMessage: String?
+    private(set) var lastDebugDump: URL?
+    /// The set just saved, so the setup screen can offer "last rep spotted" while re-racking.
+    private(set) var lastSaved: BenchSet?
+    private(set) var lastSavedAt: Date?
+
+    private var repMCVs: [Double] = []
+    private var tracker = SetVelocityTracker(thresholdPercent: 20)
+    private var pipeline: RepPipeline?
+    private var streamer: MotionStreamer?
+    private var setID = UUID()
+    private var setStart = Date()
+    private var recordDebug = false
+
+    func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool) async {
+        guard phase == .idle else { return }
+        phase = .starting
+        lastSaved = nil
+        self.exercise = exercise
+        self.weightLb = weightLb
+        self.thresholdPercent = thresholdPercent
+        self.recordDebug = recordDebug
+        repCount = 0; lastMCV = nil; bestMCV = nil; dropPercent = nil; rackIt = false
+        repMCVs = []
+        statusMessage = nil
+        publishLive()
+        tracker = SetVelocityTracker(thresholdPercent: thresholdPercent)
+        setID = UUID()
+        setStart = Date()
+
+        do {
+            try await workout.requestAuthorization()
+            try await workout.startIfNeeded()
+        } catch {
+            statusMessage = "Workout failed: \(error.localizedDescription)"
+        }
+
+        let useBatched = workout.isRunning && BatchedMotionStreamer.isAvailable
+        startStreaming(useBatched ? BatchedMotionStreamer() : LegacyMotionStreamer())
+        phase = .running
+        WKInterfaceDevice.current().play(.start)
+        publishLive()
+    }
+
+    /// Started from the iPhone: use the weight/threshold the phone sent (already applied
+    /// to the watch's settings by WatchSync).
+    func startFromPhone() async {
+        guard phase == .idle else { publishLive(); return }
+        let d = UserDefaults.standard
+        let exercise = Exercise(stored: d.string(forKey: SettingsKeys.exercise))
+        let weight = d.object(forKey: SettingsKeys.weight(for: exercise)) as? Double ?? exercise.defaultWeightLb
+        let threshold = d.object(forKey: SettingsKeys.threshold) as? Double ?? 20
+        await start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: d.bool(forKey: SettingsKeys.debugDump))
+    }
+
+    var liveState: LiveSetState {
+        let p: LiveSetState.Phase = switch phase {
+        case .idle: .idle
+        case .starting: .starting
+        case .running: .running
+        }
+        return LiveSetState(phase: p, weightLb: weightLb, repCount: repCount, lastMCV: lastMCV, bestMCV: bestMCV,
+                            dropPercent: dropPercent, thresholdPercent: thresholdPercent, rackIt: rackIt,
+                            repMCVs: repMCVs, startedAt: phase == .idle ? nil : setStart, exercise: exercise)
+    }
+
+    /// Mirror the current state to the phone (best effort, only when it's reachable).
+    func publishLive() {
+        WatchSync.shared.sendLive(liveState)
+    }
+
+    private func startStreaming(_ streamer: MotionStreamer) {
+        var config = exercise.detectorConfig
+        config.nominalSampleRate = streamer.kind.nominalMotionRate
+        let meta = DebugRecorder.Metadata(
+            setStart: setStart, weightLb: weightLb, exercise: exercise.rawValue, source: streamer.kind.rawValue,
+            bootReference: Date().addingTimeInterval(-ProcessInfo.processInfo.systemUptime))
+        let pipeline = RepPipeline(config: config, arcConfig: exercise.arcConfig, recordDebug: recordDebug, metadata: meta)
+        self.pipeline = pipeline
+        self.streamer = streamer
+        sourceLabel = streamer.kind.rawValue
+
+        let id = setID
+        let kind = streamer.kind
+        streamer.start(
+            onMotion: { [weak self] frames in
+                let reps = pipeline.ingest(frames)
+                guard !reps.isEmpty else { return }
+                Task { @MainActor [weak self] in self?.handle(reps, setID: id, haptics: true) }
+            },
+            onRaw: { frames in pipeline.ingestRaw(frames) },
+            onFailure: { [weak self] error in
+                Task { @MainActor [weak self] in self?.streamFailed(error, kind: kind, setID: id) }
+            })
+    }
+
+    private func streamFailed(_ error: Error, kind: MotionSourceKind, setID id: UUID) {
+        guard id == setID, phase == .running else { return }
+        streamer?.stop()
+        if kind == .batched {
+            // Fall back to 100 Hz. Reps already detected stay counted in the UI, but the new
+            // pipeline starts fresh, so saved per-rep data covers the fallback stream only.
+            statusMessage = "800 Hz unavailable — using 100 Hz"
+            startStreaming(LegacyMotionStreamer())
+        } else {
+            statusMessage = "Motion error: \(error.localizedDescription)"
+        }
+    }
+
+    private func handle(_ reps: [RepResult], setID id: UUID, haptics: Bool) {
+        guard id == setID else { return }
+        for rep in reps {
+            let fb = tracker.add(mcv: rep.meanConcentricVelocity)
+            repCount = fb.repCount
+            lastMCV = fb.mcv
+            bestMCV = fb.bestMCV
+            dropPercent = fb.dropPercent
+            rackIt = rackIt || fb.rackIt
+            repMCVs.append(rep.meanConcentricVelocity)
+            if haptics { playHaptic(for: fb) }
+        }
+        publishLive()
+    }
+
+    private func playHaptic(for fb: RepFeedback) {
+        let device = WKInterfaceDevice.current()
+        guard fb.rackIt else {
+            // `.click` is too faint to notice under a loaded bar (first gym test);
+            // `.directionUp` is a clear rising double tap.
+            device.play(.directionUp)
+            return
+        }
+        // "Rack it": strongest patterns, doubled so it's unmistakable mid-set.
+        device.play(.failure)
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            device.play(.stop)
+            if fb.firstRackIt {
+                try? await Task.sleep(for: .milliseconds(450))
+                device.play(.failure)
+            }
+        }
+    }
+
+    /// Stops sensors, saves the set (if any reps), writes the debug dump if enabled.
+    func endSet(context: ModelContext) {
+        guard phase != .idle else { return }
+        streamer?.stop()
+        streamer = nil
+        let finished = pipeline?.finish()
+        pipeline = nil
+        let endedID = setID
+        setID = UUID() // ignore any rep callbacks still in flight
+
+        if let finished {
+            handle(finished.flushed, setID: endedID, haptics: false)
+        }
+        let reps = finished?.allReps ?? []
+        if !reps.isEmpty {
+            var t = SetVelocityTracker(thresholdPercent: thresholdPercent)
+            reps.forEach { _ = t.add(mcv: $0.meanConcentricVelocity) }
+            let set = BenchSet(
+                date: setStart, weightLb: weightLb, reps: reps.count,
+                repMCVs: reps.map(\.meanConcentricVelocity),
+                repPeakVelocities: reps.map(\.peakConcentricVelocity),
+                repDurations: reps.map(\.repDuration),
+                bestMCV: t.bestMCV, velocityLossPercent: t.velocityLossPercent,
+                thresholdPercent: thresholdPercent, exercise: exercise)
+            context.insert(set)
+            try? context.save()
+            WatchSync.shared.send([set])
+            lastSaved = set
+            lastSavedAt = .now
+        }
+        if let recorder = finished?.recorder {
+            do { lastDebugDump = try recorder.write() } catch { statusMessage = "Debug dump failed: \(error.localizedDescription)" }
+        }
+        phase = .idle
+        WKInterfaceDevice.current().play(.success)
+        publishLive()
+    }
+
+    /// Marks (or clears) the last `count` reps of the just-saved set as spotted.
+    func markLastSetSpotted(_ count: Int, context: ModelContext) {
+        guard let set = lastSaved else { return }
+        set.setSpotted(count)
+        try? context.save()
+        WatchSync.shared.send([set])
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    func endWorkout() async {
+        await workout.end()
+    }
+}

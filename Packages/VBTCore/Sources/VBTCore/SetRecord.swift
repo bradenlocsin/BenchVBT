@@ -1,0 +1,151 @@
+import Foundation
+
+/// Platform-neutral snapshot of one saved set. This is the wire format between the watch
+/// and the phone (WatchConnectivity user-info transfers) and the input to analytics.
+public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
+    public var id: UUID
+    public var date: Date
+    public var exercise: Exercise
+    public var weightLb: Double
+    /// Reps completed without help. Spotted reps are counted separately in `spottedReps`.
+    public var reps: Int
+    /// Reps at the end of the set that a spotter helped with. They stay in the per-rep
+    /// arrays (after the clean reps) but are left out of `reps`, best MCV, velocity loss,
+    /// PRs and 1RM estimates.
+    public var spottedReps: Int
+    /// Mean concentric velocity per rep, m/s, in rep order.
+    public var repMCVs: [Double]
+    public var repPeakVelocities: [Double]
+    /// Eccentric start → lockout, seconds.
+    public var repDurations: [Double]
+    public var bestMCV: Double?
+    /// Last rep vs. best rep, %.
+    public var velocityLossPercent: Double?
+    /// Threshold in effect for the set, %.
+    public var thresholdPercent: Double?
+    /// Logged by hand (no velocity data).
+    public var isManualEntry: Bool
+
+    public init(id: UUID = UUID(), date: Date, weightLb: Double, reps: Int,
+                repMCVs: [Double] = [], repPeakVelocities: [Double] = [], repDurations: [Double] = [],
+                bestMCV: Double? = nil, velocityLossPercent: Double? = nil,
+                thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
+                exercise: Exercise = .benchPress) {
+        self.id = id
+        self.exercise = exercise
+        self.spottedReps = spottedReps
+        self.date = date
+        self.weightLb = weightLb
+        self.reps = reps
+        self.repMCVs = repMCVs
+        self.repPeakVelocities = repPeakVelocities
+        self.repDurations = repDurations
+        self.bestMCV = bestMCV
+        self.velocityLossPercent = velocityLossPercent
+        self.thresholdPercent = thresholdPercent
+        self.isManualEntry = isManualEntry
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
+        case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
+    }
+
+    /// Tolerates records from older builds (no `spottedReps`).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        date = try c.decode(Date.self, forKey: .date)
+        exercise = Exercise(stored: try c.decodeIfPresent(String.self, forKey: .exercise))
+        weightLb = try c.decode(Double.self, forKey: .weightLb)
+        reps = try c.decode(Int.self, forKey: .reps)
+        spottedReps = try c.decodeIfPresent(Int.self, forKey: .spottedReps) ?? 0
+        repMCVs = try c.decodeIfPresent([Double].self, forKey: .repMCVs) ?? []
+        repPeakVelocities = try c.decodeIfPresent([Double].self, forKey: .repPeakVelocities) ?? []
+        repDurations = try c.decodeIfPresent([Double].self, forKey: .repDurations) ?? []
+        bestMCV = try c.decodeIfPresent(Double.self, forKey: .bestMCV)
+        velocityLossPercent = try c.decodeIfPresent(Double.self, forKey: .velocityLossPercent)
+        thresholdPercent = try c.decodeIfPresent(Double.self, forKey: .thresholdPercent)
+        isManualEntry = try c.decodeIfPresent(Bool.self, forKey: .isManualEntry) ?? false
+    }
+
+    /// Clean + spotted reps — every rep the bar went up.
+    public var totalReps: Int { reps + spottedReps }
+
+    /// MCVs of the reps done without help.
+    public var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }
+    /// MCVs of the spotted reps (the bar speed at failure, roughly).
+    public var spottedMCVs: [Double] {
+        repMCVs.count > reps ? Array(repMCVs.dropFirst(reps)) : []
+    }
+
+    /// The same set with the last `count` reps marked as spotted (0 clears it). Best MCV and
+    /// velocity loss are recomputed from the clean reps only.
+    public func markingSpotted(_ count: Int) -> SetRecord {
+        var r = self
+        let total = totalReps
+        let n = min(max(count, 0), total)
+        r.reps = total - n
+        r.spottedReps = n
+        if !repMCVs.isEmpty {
+            let clean = r.cleanMCVs
+            if let best = clean.max(), let last = clean.last {
+                r.bestMCV = best
+                r.velocityLossPercent = VelocityLoss.percent(best: best, current: last)
+            } else {
+                r.bestMCV = nil
+                r.velocityLossPercent = nil
+            }
+        }
+        return r
+    }
+
+    public var firstRepMCV: Double? { cleanMCVs.first }
+    public var hasVelocity: Bool { !repMCVs.isEmpty }
+    /// Tonnage, lb.
+    public var volumeLb: Double { weightLb * Double(reps) }
+    /// Epley estimate from weight × reps.
+    public var estimatedOneRepMax: Double { OneRepMax.epley(weightLb: weightLb, reps: reps) }
+}
+
+/// Keys and coding for watch ↔ phone messages.
+public enum SyncProtocol {
+    /// [SetRecord] JSON — upsert by id.
+    public static let setsKey = "sets"
+    /// [UUID] JSON — delete by id.
+    public static let deletedKey = "deletedIDs"
+    /// Bool — phone asks the watch to resend its full history.
+    public static let requestAllKey = "requestAll"
+    /// Double — velocity-loss threshold %, phone → watch (application context).
+    public static let thresholdKey = "thresholdPercent"
+    /// Double — weight for a set started from the phone (application context).
+    public static let startWeightKey = "startWeightLb"
+    /// String (`Exercise.rawValue`) — lift for a set started from the phone.
+    public static let startExerciseKey = "startExercise"
+    /// Date — when the phone asked the watch to start (application context).
+    public static let startRequestedAtKey = "startRequestedAt"
+    /// LiveSetState JSON — watch → phone while a set is running (messages, best effort).
+    public static let liveKey = "live"
+    /// String — phone → watch command, see `Command`.
+    public static let commandKey = "command"
+
+    public enum Command: String, Sendable {
+        case endSet
+        /// Ask the watch to report its current live state.
+        case ping
+    }
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    public static func encode<T: Encodable>(_ value: T) -> Data? { try? encoder.encode(value) }
+    public static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? { try? decoder.decode(type, from: data) }
+}

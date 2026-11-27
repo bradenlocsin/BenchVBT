@@ -1,0 +1,16 @@
+build/
+.build/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+Config/Local.xcconfig
+.watch-device
+debug-dumps/
+.DS_Store
+project-agent*.yml
+BenchVBT-*.xcodeproj/
+
+# Private strategy and scraped third-party content: never publish
+Docs/research/
+Docs/marketing/
+Docs/course.html

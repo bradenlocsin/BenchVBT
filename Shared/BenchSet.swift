@@ -1,0 +1,128 @@
+import Foundation
+import SwiftData
+import VBTCore
+
+/// One saved set. Compiled into both the watch and the phone app.
+/// (Named `BenchSet` because `Set` collides with Swift's `Set`.)
+@Model
+final class BenchSet {
+    /// Stable identity shared by the watch and phone copies of this set.
+    var uuid: UUID = UUID()
+    var date: Date
+    /// `Exercise.rawValue`; stored as a string so unknown lifts from newer builds survive.
+    var exerciseRaw: String = Exercise.benchPress.rawValue
+    var weightLb: Double
+    /// Reps done without help (see `spottedReps`).
+    var reps: Int
+    /// Reps at the end of the set a spotter helped with. Their velocities stay at the end of
+    /// the rep arrays; they're left out of `reps`, PRs and 1RM estimates.
+    var spottedReps: Int = 0
+    /// Mean concentric velocity per rep, m/s, in rep order.
+    var repMCVs: [Double]
+    var repPeakVelocities: [Double]
+    /// Eccentric start → lockout, seconds.
+    var repDurations: [Double]
+    var bestMCV: Double?
+    /// Last rep vs. best rep, %.
+    var velocityLossPercent: Double?
+    /// Threshold in effect for this set, %.
+    var thresholdPercent: Double?
+    /// Logged by hand / imported (no velocity data).
+    var isManualEntry: Bool
+
+    init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
+         repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
+         velocityLossPercent: Double? = nil, thresholdPercent: Double? = nil, isManualEntry: Bool = false,
+         spottedReps: Int = 0, exercise: Exercise = .benchPress) {
+        self.uuid = uuid
+        self.exerciseRaw = exercise.rawValue
+        self.spottedReps = spottedReps
+        self.date = date
+        self.weightLb = weightLb
+        self.reps = reps
+        self.repMCVs = repMCVs
+        self.repPeakVelocities = repPeakVelocities
+        self.repDurations = repDurations
+        self.bestMCV = bestMCV
+        self.velocityLossPercent = velocityLossPercent
+        self.thresholdPercent = thresholdPercent
+        self.isManualEntry = isManualEntry
+    }
+
+    convenience init(record r: SetRecord) {
+        self.init(uuid: r.id, date: r.date, weightLb: r.weightLb, reps: r.reps, repMCVs: r.repMCVs,
+                  repPeakVelocities: r.repPeakVelocities, repDurations: r.repDurations, bestMCV: r.bestMCV,
+                  velocityLossPercent: r.velocityLossPercent, thresholdPercent: r.thresholdPercent,
+                  isManualEntry: r.isManualEntry, spottedReps: r.spottedReps, exercise: r.exercise)
+    }
+
+    func update(from r: SetRecord) {
+        date = r.date; weightLb = r.weightLb; reps = r.reps
+        repMCVs = r.repMCVs; repPeakVelocities = r.repPeakVelocities; repDurations = r.repDurations
+        bestMCV = r.bestMCV; velocityLossPercent = r.velocityLossPercent
+        thresholdPercent = r.thresholdPercent; isManualEntry = r.isManualEntry
+        spottedReps = r.spottedReps
+        exerciseRaw = r.exercise.rawValue
+    }
+
+    var record: SetRecord {
+        SetRecord(id: uuid, date: date, weightLb: weightLb, reps: reps, repMCVs: repMCVs,
+                  repPeakVelocities: repPeakVelocities, repDurations: repDurations, bestMCV: bestMCV,
+                  velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
+                  isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise)
+    }
+
+    var exercise: Exercise { Exercise(stored: exerciseRaw) }
+
+    var firstRepMCV: Double? { record.firstRepMCV }
+    var totalReps: Int { reps + spottedReps }
+    /// MCVs of the clean reps only.
+    var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }
+
+    /// Marks the last `count` reps as spotted (0 clears) and recomputes best/velocity loss.
+    func setSpotted(_ count: Int) { update(from: record.markingSpotted(count)) }
+
+    /// "225 × 5" or "225 × 5 +1" when reps were spotted.
+    var loadLabel: String {
+        "\(Int(weightLb)) × \(reps)" + (spottedReps > 0 ? " +\(spottedReps)" : "")
+    }
+}
+
+extension ModelContext {
+    /// Insert or update sets by `uuid`. Returns how many changed.
+    @discardableResult
+    func upsert(_ records: [SetRecord]) -> Int {
+        guard !records.isEmpty else { return 0 }
+        let existing = (try? fetch(FetchDescriptor<BenchSet>())) ?? []
+        var byID = Dictionary(existing.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in records {
+            if let s = byID[r.id] {
+                s.update(from: r)
+            } else {
+                let s = BenchSet(record: r)
+                insert(s)
+                byID[r.id] = s
+            }
+        }
+        try? save()
+        return records.count
+    }
+
+    func deleteSets(withIDs ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        let wanted = Set(ids)
+        for s in (try? fetch(FetchDescriptor<BenchSet>())) ?? [] where wanted.contains(s.uuid) {
+            delete(s)
+        }
+        try? save()
+    }
+}
+
+enum SettingsKeys {
+    /// Bench keeps the original key so existing settings carry over.
+    static let weight = "setup.weightLb"
+    static let exercise = "setup.exercise"
+    static func weight(for e: Exercise) -> String { e == .benchPress ? weight : "\(weight).\(e.rawValue)" }
+    static let threshold = "setup.velocityLossThreshold"
+    static let debugDump = "debug.dumpEnabled"
+}

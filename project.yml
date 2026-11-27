@@ -1,0 +1,115 @@
+name: BenchVBT
+
+options:
+  deploymentTarget:
+    watchOS: "26.0"
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+# Team ID + base bundle ID live in Config/Local.xcconfig (git-ignored, written by
+# refresh.sh) so the project file itself has nothing personal in it.
+#   iPhone app: $(BENCHVBT_BUNDLE_ID)
+#   Watch app:  $(BENCHVBT_BUNDLE_ID).watchkitapp   (must be prefixed by the phone's ID)
+configFiles:
+  Debug: Config/Local.xcconfig
+  Release: Config/Local.xcconfig
+
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    # Standard Architectures: includes arm64_32 (S8 / Ultra 1) and arm64 (S9+).
+    ARCHS: $(ARCHS_STANDARD)
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  VBTCore:
+    path: Packages/VBTCore
+
+targets:
+  BenchVBT:
+    type: application
+    platform: watchOS
+    sources:
+      - path: BenchVBT
+        excludes:
+          - "**/*.entitlements"
+      - path: Shared
+    dependencies:
+      - package: VBTCore
+    entitlements:
+      path: BenchVBT/BenchVBT.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BENCHVBT_BUNDLE_ID).watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        # Partial plist: only keys that have no INFOPLIST_KEY_ equivalent (WKBackgroundModes).
+        INFOPLIST_FILE: BenchVBT/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: BenchVBT
+        INFOPLIST_KEY_WKApplication: YES
+        # Independent watch app with an optional iPhone companion (for WatchConnectivity).
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(BENCHVBT_BUNDLE_ID)
+        INFOPLIST_KEY_NSHealthShareUsageDescription: BenchVBT reads workout data to run a strength-training session.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT saves your bench workouts to Health.
+        INFOPLIST_KEY_NSMotionUsageDescription: BenchVBT uses wrist motion to measure bar velocity.
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: NO
+
+  BenchVBTPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: BenchVBTPhone
+        excludes:
+          - "**/*.entitlements"
+      - path: Shared
+    dependencies:
+      - package: VBTCore
+      - target: BenchVBT
+    # HealthKit: launching the watch workout (startWatchApp) and body weight.
+    entitlements:
+      path: BenchVBTPhone/BenchVBTPhone.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BENCHVBT_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: BenchVBT
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
+        INFOPLIST_KEY_NSHealthShareUsageDescription: BenchVBT reads your body weight from Apple Health.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT starts bench workouts on your Apple Watch and saves your body weight to Apple Health.
+        TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  BenchVBT:
+    build:
+      targets:
+        BenchVBT: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  BenchVBTPhone:
+    build:
+      targets:
+        BenchVBTPhone: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "-demo": false
+    archive:
+      config: Release

@@ -1,0 +1,193 @@
+import SwiftData
+import SwiftUI
+
+/// Every saved set, grouped by training day, newest first.
+struct HistoryView: View {
+    @Query(sort: \BenchSet.date, order: .reverse) private var sets: [BenchSet]
+    @Environment(\.modelContext) private var modelContext
+    @Environment(PhoneSync.self) private var sync
+    @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
+
+    @State private var filter = HistoryFilter.all
+    @State private var loadFilter: Double?
+    @State private var showingAdd = false
+
+    private var filtered: [BenchSet] {
+        sets.filter { s in
+            switch filter {
+            case .all: true
+            case .velocity: !s.isManualEntry && !s.repMCVs.isEmpty
+            case .manual: s.isManualEntry || s.repMCVs.isEmpty
+            }
+        }
+        .filter { s in loadFilter.map { s.weightLb == $0 } ?? true }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if sets.isEmpty {
+                    ScrollView {
+                        Card {
+                            EmptyStateView(title: "No sets yet",
+                                           message: "Sets you record on Apple Watch appear here. You can also log one by hand with +.",
+                                           systemImage: "list.bullet.rectangle.portrait")
+                        }
+                        .padding(Theme.screenPadding)
+                    }
+                    .screenBackground()
+                } else {
+                    list
+                }
+            }
+            .navigationTitle("History")
+            .navigationDestination(for: BenchSet.self) { SetDetailView(set: $0) }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { filterMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Log a set")
+                }
+            }
+            .onAppear {
+                // `-logSet` opens the manual-entry sheet on launch (for screenshots).
+                if ProcessInfo.processInfo.arguments.contains("-logSet") { showingAdd = true }
+            }
+            .sheet(isPresented: $showingAdd) {
+                HistoryManualSetSheet(defaultWeight: 225)
+            }
+        }
+    }
+
+    // MARK: List
+
+    private var list: some View {
+        let days = Analytics.days(filtered)
+        return List {
+            if isFiltering {
+                Section {
+                    HStack {
+                        Text("\(filtered.count) of \(sets.count) sets")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Clear filter") {
+                            withAnimation { filter = .all; loadFilter = nil }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
+                    .font(.subheadline)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+            }
+            if days.isEmpty {
+                Section {
+                    EmptyStateView(title: "Nothing matches", message: "Try a different filter.",
+                                   systemImage: "line.3.horizontal.decrease.circle")
+                        .listRowBackground(Theme.card)
+                }
+            }
+            ForEach(days) { day in
+                Section {
+                    ForEach(day.sets.reversed()) { set in
+                        NavigationLink(value: set) {
+                            HistorySetRow(set: set, threshold: threshold)
+                        }
+                        .listRowBackground(Theme.card)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) { delete(set) } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+                } header: {
+                    HistoryDayHeader(day: day)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(Theme.sectionSpacing)
+        .scrollContentBackground(.hidden)
+        .screenBackground()
+        .animation(.default, value: filtered.count)
+    }
+
+    private var isFiltering: Bool { filter != .all || loadFilter != nil }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter.animation()) {
+                ForEach(HistoryFilter.allCases) { f in
+                    Label(f.title, systemImage: f.systemImage).tag(f)
+                }
+            }
+            Picker("Load", selection: $loadFilter.animation()) {
+                Text("All loads").tag(Double?.none)
+                ForEach(Analytics.loads(sets), id: \.weightLb) { load in
+                    Text("\(Fmt.weight(load.weightLb)) lb  ·  \(load.count) sets").tag(Double?.some(load.weightLb))
+                }
+            }
+            .pickerStyle(.menu)
+        } label: {
+            Image(systemName: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+        }
+        .accessibilityLabel("Filter")
+    }
+
+    private func delete(_ set: BenchSet) {
+        let id = set.uuid
+        withAnimation {
+            modelContext.delete(set)
+            try? modelContext.save()
+        }
+        sync.sendDeletion([id])
+    }
+}
+
+// MARK: - Filter
+
+private enum HistoryFilter: String, CaseIterable, Identifiable {
+    case all, velocity, manual
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: "All sets"
+        case .velocity: "With velocity"
+        case .manual: "Manual only"
+        }
+    }
+    var systemImage: String {
+        switch self {
+        case .all: "list.bullet"
+        case .velocity: "speedometer"
+        case .manual: "pencil"
+        }
+    }
+}
+
+// MARK: - Day header
+
+private struct HistoryDayHeader: View {
+    let day: WorkoutDay
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(Fmt.relativeDay(day.day))
+                .font(.title3.weight(.bold))
+                .foregroundStyle(Color.primary)
+            Spacer()
+            Text(summary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .textCase(nil)
+        .padding(.horizontal, -12)
+        .padding(.bottom, 2)
+    }
+
+    private var summary: String {
+        let s = day.sets.count
+        return "\(s) \(s == 1 ? "set" : "sets") · \(day.totalReps) reps · \(Fmt.volume(day.volumeLb)) lb"
+    }
+}

@@ -1,0 +1,122 @@
+import SwiftData
+import SwiftUI
+import VBTCore
+
+struct SetupView: View {
+    @Environment(SetSession.self) private var session
+    @Environment(\.modelContext) private var context
+    @AppStorage(SettingsKeys.exercise) private var exerciseRaw = Exercise.benchPress.rawValue
+    @State private var weight: Double = 225
+    @State private var pickingExercise = false
+    @AppStorage(SettingsKeys.threshold) private var threshold: Double = 20
+    @AppStorage(SettingsKeys.debugDump) private var debugDump = false
+    @State private var crown: Double = 225
+
+    private var exercise: Exercise { Exercise(stored: exerciseRaw) }
+
+    private var subtitle: String {
+        let base = "Rack at −\(Int(threshold))% velocity"
+        return debugDump ? base + " · debug" : base
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button { pickingExercise = true } label: {
+                HStack(spacing: 3) {
+                    Text(exercise.name.uppercased())
+                    if exercise.isBeta { Text("BETA").foregroundStyle(.orange) }
+                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text("\(Int(weight))")
+                    .font(.system(size: 52, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("lb")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button {
+                Task { await session.start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: debugDump) }
+            } label: {
+                Label("Start Set", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .tint(.green)
+
+            if let last = session.lastSaved, let at = session.lastSavedAt,
+               Date.now.timeIntervalSince(at) < 15 * 60 {
+                spottedButton(last)
+            }
+
+            if session.workout.isRunning {
+                Button("End Workout", role: .destructive) {
+                    Task { await session.endWorkout() }
+                }
+                .font(.footnote)
+            }
+            if let msg = session.statusMessage ?? session.workout.lastError {
+                Text(msg).font(.caption2).foregroundStyle(.orange).lineLimit(2)
+            }
+        }
+        .focusable()
+        .digitalCrownRotation($crown, from: exercise.minWeightLb, through: 995, by: 5,
+                              sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: crown) { _, newValue in
+            weight = (newValue / 5).rounded() * 5
+            UserDefaults.standard.set(weight, forKey: SettingsKeys.weight(for: exercise))
+        }
+        .onAppear(perform: loadWeight)
+        .onChange(of: exerciseRaw) { _, _ in loadWeight() }
+        .sheet(isPresented: $pickingExercise) {
+            List(Exercise.allCases) { e in
+                Button {
+                    exerciseRaw = e.rawValue
+                    pickingExercise = false
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(e.name)
+                            if e.isBeta { Text("Beta").font(.caption2).foregroundStyle(.orange) }
+                        }
+                        Spacer()
+                        if e == exercise { Image(systemName: "checkmark").foregroundStyle(.green) }
+                    }
+                }
+            }
+            .navigationTitle("Lift")
+        }
+        .navigationTitle("BenchVBT")
+    }
+
+    private func loadWeight() {
+        weight = UserDefaults.standard.object(forKey: SettingsKeys.weight(for: exercise)) as? Double ?? exercise.defaultWeightLb
+        crown = weight
+    }
+
+    /// One tap after re-racking: "my spotter helped with the last rep". Tap again to undo.
+    private func spottedButton(_ set: BenchSet) -> some View {
+        let marked = set.spottedReps > 0
+        return Button {
+            session.markLastSetSpotted(marked ? 0 : 1, context: context)
+        } label: {
+            VStack(spacing: 0) {
+                Text(marked ? "Last rep spotted ✓" : "Last rep spotted?")
+                    .font(.footnote.weight(.semibold))
+                Text(marked ? "\(set.loadLabel) · tap to undo" : "Saved \(set.loadLabel)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .tint(marked ? .orange : .gray)
+    }
+}
