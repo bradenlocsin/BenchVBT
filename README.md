@@ -4,10 +4,6 @@
 the watch on your wrist and buzzes when it's time to rack the bar. No extra hardware, no
 phone on a tripod.
 
-<!-- Demo GIF (~20 s): a bench set with the watch showing reps and m/s, then the RACK IT buzz.
-     Replace with: ![BenchVBT demo](Design/demo.gif) -->
-> 🎬 *Demo GIF coming soon.*
-
 **Status: sideloaded, not on the App Store yet.** You build and install it yourself with
 Xcode and a free Apple ID (see [First-time setup](#first-time-setup)).
 
