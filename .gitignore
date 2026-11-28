@@ -14,3 +14,4 @@ BenchVBT-*.xcodeproj/
 Docs/research/
 Docs/marketing/
 Docs/course.html
+__pycache__/

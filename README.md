@@ -186,6 +186,11 @@ and ±0.3 m/s² bias; typically within 2–3%).
 Goal: check that rep boundaries and MCV from the watch match ground truth, then tune
 `RepDetectorConfig` if needed.
 
+For the MCV comparison, [`Docs/calibration-howto.md`](Docs/calibration-howto.md) and
+`scripts/calibrate.py` turn frame numbers from the video into reference speeds and report bias,
+mean absolute error and Bland-Altman limits against the app's CSV export
+(tests: `python3 -m unittest discover -s scripts`).
+
 1. **Setup.** Settings ▸ **Record debug dump** on. Phone on a tripod, side view, level with
    the bar at chest height, 240 fps slo-mo. Put a **reference length** in frame at bar depth
    (e.g. tape two marks exactly 50 cm apart on the rack upright) for pixel → metre scaling.
