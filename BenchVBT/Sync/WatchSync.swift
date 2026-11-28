@@ -10,6 +10,9 @@ final class WatchSync: NSObject {
     static let shared = WatchSync()
     private var container: ModelContainer?
     private let initialSyncKey = "sync.initialHistorySent.v1"
+    /// `startRequestedAt` of the last phone start we applied; the application context is
+    /// redelivered on every launch and must not re-apply the same request.
+    private var appliedStartRequest: Date?
 
     func activate(container: ModelContainer) {
         self.container = container
@@ -48,6 +51,19 @@ final class WatchSync: NSObject {
         apply(WCSession.default.receivedApplicationContext)
     }
 
+    /// After a launch from the phone: wait (up to `timeout`) until the phone's start values
+    /// for this launch have arrived and been applied.
+    func waitForFreshStartRequest(timeout: Duration) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while clock.now < deadline {
+            if let at = appliedStartRequest, Date.now.timeIntervalSince(at) < 30 { return }
+            apply(WCSession.default.receivedApplicationContext)
+            if let at = appliedStartRequest, Date.now.timeIntervalSince(at) < 30 { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     func sendAll() {
         guard let context = container?.mainContext,
               let all = try? context.fetch(FetchDescriptor<BenchSet>()) else { return }
@@ -75,15 +91,25 @@ final class WatchSync: NSObject {
         // Only honour the phone's weight for a fresh start request; the application
         // context is redelivered on every launch.
         if let w = info[SyncProtocol.startWeightKey] as? Double, w > 0,
-           let at = info[SyncProtocol.startRequestedAtKey] as? Date, Date.now.timeIntervalSince(at) < 120 {
+           let at = info[SyncProtocol.startRequestedAtKey] as? Date, Date.now.timeIntervalSince(at) < 120,
+           at != appliedStartRequest {
+            appliedStartRequest = at
             let exercise = Exercise(stored: info[SyncProtocol.startExerciseKey] as? String)
             UserDefaults.standard.set(exercise.rawValue, forKey: SettingsKeys.exercise)
             UserDefaults.standard.set(w, forKey: SettingsKeys.weight(for: exercise))
+            // A set already running for this request (values arrived late): fix it up.
+            if let start = SetSession.shared.currentSetStart, start.timeIntervalSince(at) > -5 {
+                SetSession.shared.adoptPhoneStart(exercise: exercise, weightLb: w)
+            }
         }
         if let raw = info[SyncProtocol.commandKey] as? String, let command = SyncProtocol.Command(rawValue: raw) {
             switch command {
             case .endSet:
-                if let context = container?.mainContext { SetSession.shared.endSet(context: context) }
+                // Only end the set the phone was looking at (a queued command may arrive late).
+                let target = info[SyncProtocol.endSetStartedAtKey] as? Date
+                let current = SetSession.shared.currentSetStart
+                let matches = target == nil || current.map { abs($0.timeIntervalSince(target!)) < 1 } ?? false
+                if matches, let context = container?.mainContext { SetSession.shared.endSet(context: context) }
             case .ping:
                 SetSession.shared.publishLive()
             }
@@ -121,5 +147,16 @@ extension WatchSync: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         nonisolated(unsafe) let info = message
         Task { @MainActor in self.apply(info) }
+    }
+
+    /// Same as above, for messages the phone wants acknowledged (end set).
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                             replyHandler: @escaping ([String: Any]) -> Void) {
+        nonisolated(unsafe) let info = message
+        nonisolated(unsafe) let reply = replyHandler
+        Task { @MainActor in
+            self.apply(info)
+            reply([:])
+        }
     }
 }

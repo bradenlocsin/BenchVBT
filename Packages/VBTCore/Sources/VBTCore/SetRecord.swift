@@ -128,6 +128,9 @@ public enum SyncProtocol {
     public static let liveKey = "live"
     /// String — phone → watch command, see `Command`.
     public static let commandKey = "command"
+    /// Date — with `endSet`: the `startedAt` of the set to end. The watch ignores the command
+    /// if a different set is running, so it is safe to queue.
+    public static let endSetStartedAtKey = "endSetStartedAt"
 
     public enum Command: String, Sendable {
         case endSet

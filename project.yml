@@ -21,8 +21,8 @@ settings:
     # Standard Architectures: includes arm64_32 (S8 / Ultra 1) and arm64 (S9+).
     ARCHS: $(ARCHS_STANDARD)
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: "3"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 packages:

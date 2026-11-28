@@ -18,7 +18,7 @@ struct DashboardStartCard: View {
     var body: some View {
         Group {
             if let live = sync.live ?? DashboardStartCard.demoLive {
-                DashboardLiveCard(live: live) { sync.endSetOnWatch() }
+                DashboardLiveCard(live: live, isEnding: sync.isEnding, endError: sync.endError) { sync.endSetOnWatch() }
                     .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
             } else {
                 startCard
@@ -151,6 +151,8 @@ struct DashboardStartCard: View {
 /// Live mirror of the set running on the watch.
 struct DashboardLiveCard: View {
     let live: LiveSetState
+    var isEnding = false
+    var endError: String?
     let onEnd: () -> Void
     @State private var pulse = false
 
@@ -236,14 +238,24 @@ struct DashboardLiveCard: View {
                 }
 
                 Button(role: .destructive, action: onEnd) {
-                    Text("End Set")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(Theme.danger.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.innerCornerRadius, style: .continuous))
-                        .foregroundStyle(Theme.danger)
+                    HStack(spacing: 8) {
+                        if isEnding { ProgressView().tint(Theme.danger) }
+                        Text(isEnding ? "Ending…" : "End Set")
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(Theme.danger.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.innerCornerRadius, style: .continuous))
+                    .foregroundStyle(Theme.danger)
                 }
                 .buttonStyle(DashboardCardButtonStyle())
+                .disabled(isEnding)
+
+                if let endError {
+                    Label(endError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Theme.warning)
+                }
             }
         }
         .overlay(

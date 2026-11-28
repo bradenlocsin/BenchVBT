@@ -299,6 +299,11 @@ struct SettingsView: View {
             .padding(.vertical, 4)
 
             LabeledContent("Version", value: appVersion)
+            NavigationLink {
+                UpdateLogView()
+            } label: {
+                Label("Update log", systemImage: "list.bullet.clipboard")
+            }
         }
     }
 

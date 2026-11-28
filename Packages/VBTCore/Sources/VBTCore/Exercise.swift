@@ -2,13 +2,15 @@ import Foundation
 
 /// The lifts BenchVBT can track. The watch measures the wrist, so it only works when the
 /// hand moves with the load (no pull-ups or leg press). Multi-joint lifts use vertical
-/// acceleration; single-joint lifts (curls) use the gyroscope — see `arcConfig`.
+/// acceleration (rows only when the hand moves vertically: bent-over or one-arm, not seated
+/// cable); single-joint lifts (curls) use the gyroscope — see `arcConfig`.
 public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
     case benchPress = "bench"
     case squat
     case overheadPress = "ohp"
     case deadlift
     case latPulldown = "pulldown"
+    case row
     case curl
 
     public var id: String { rawValue }
@@ -23,6 +25,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "Overhead Press"
         case .deadlift: "Deadlift"
         case .latPulldown: "Lat Pulldown"
+        case .row: "Row (Barbell / DB)"
         case .curl: "Curl (Preacher / EZ)"
         }
     }
@@ -34,6 +37,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "OHP"
         case .deadlift: "Deadlift"
         case .latPulldown: "Pulldown"
+        case .row: "Row"
         case .curl: "Curl"
         }
     }
@@ -50,6 +54,8 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: 0.19
         case .deadlift: 0.14
         case .latPulldown: 0.45
+        // Prone bench pull MVT is ~0.50 m/s (Sánchez-Medina 2014); bent-over rows are similar.
+        case .row: 0.50
         // No established curl MVT; speeds are an estimate from elbow angle × limb length.
         case .curl: 0.25
         }
@@ -62,11 +68,12 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: 95
         case .deadlift: 275
         case .latPulldown: 120
+        case .row: 135
         case .curl: 65
         }
     }
 
-    public var minWeightLb: Double { self == .latPulldown || self == .curl ? 10 : 45 }
+    public var minWeightLb: Double { self == .latPulldown || self == .row || self == .curl ? 10 : 45 }
 
     /// Single-joint lifts are tracked with the gyroscope (angle around the elbow) instead of
     /// integrating vertical acceleration. nil = the vertical detector.
@@ -85,6 +92,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "Settle at the shoulders, then press"
         case .deadlift: "Set your grip, settle, then pull"
         case .latPulldown: "Sit, settle with arms up, then pull"
+        case .row: "Hinge over, settle with arms hanging, then row"
         case .curl: "Watch on a curling arm. Settle, then curl"
         }
     }
@@ -114,6 +122,13 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
             c.concentricFirst = true
             c.minConcentricDisplacement = 0.15
             c.maxWristRotationDegrees = 50
+        case .row:
+            // Bent-over barbell or one-arm dumbbell row: the hand rises on the pull. Seated
+            // cable rows move horizontally and can't be tracked this way.
+            c.concentricFirst = true
+            c.minConcentricDisplacement = 0.12
+            c.minEccentricDisplacement = 0.08
+            c.maxWristRotationDegrees = 60
         case .curl:
             break // tracked by `arcConfig`
         }

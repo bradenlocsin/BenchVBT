@@ -69,15 +69,42 @@ final class SetSession {
         publishLive()
     }
 
-    /// Started from the iPhone: use the weight/threshold the phone sent (already applied
-    /// to the watch's settings by WatchSync).
+    /// Start time of the set in progress (nil when idle). The phone uses it to name the set
+    /// it wants to end.
+    var currentSetStart: Date? { phase == .idle ? nil : setStart }
+
+    /// Started from the iPhone: use the weight/threshold the phone sent (applied to the
+    /// watch's settings by WatchSync). On a cold launch the phone's values can arrive a moment
+    /// after the launch itself, so wait briefly for them; anything later is picked up by
+    /// `adoptPhoneStart`.
     func startFromPhone() async {
+        guard phase == .idle else { publishLive(); return }
+        await WatchSync.shared.waitForFreshStartRequest(timeout: .seconds(3))
         guard phase == .idle else { publishLive(); return }
         let d = UserDefaults.standard
         let exercise = Exercise(stored: d.string(forKey: SettingsKeys.exercise))
         let weight = d.object(forKey: SettingsKeys.weight(for: exercise)) as? Double ?? exercise.defaultWeightLb
         let threshold = d.object(forKey: SettingsKeys.threshold) as? Double ?? 20
         await start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: d.bool(forKey: SettingsKeys.debugDump))
+    }
+
+    /// The phone's start values arrived after the set had already started (late delivery, or
+    /// the phone resending because the live mirror showed the wrong weight). The weight is
+    /// just a label, so always take it; switch the lift only before the first rep.
+    func adoptPhoneStart(exercise newExercise: Exercise, weightLb newWeight: Double) {
+        guard phase != .idle else { return }
+        weightLb = newWeight
+        if newExercise != exercise, repCount == 0 {
+            exercise = newExercise
+            // Still `.starting`: `start()` builds the detector from `exercise` when it finishes.
+            if phase == .running, let old = streamer {
+                let kind = old.kind
+                old.stop()
+                setID = UUID() // drop callbacks from the old detector
+                startStreaming(kind == .batched ? BatchedMotionStreamer() : LegacyMotionStreamer())
+            }
+        }
+        publishLive()
     }
 
     var liveState: LiveSetState {

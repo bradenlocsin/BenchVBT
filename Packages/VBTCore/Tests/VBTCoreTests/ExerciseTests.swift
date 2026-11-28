@@ -52,6 +52,20 @@ struct ExerciseTests {
         #expect(asBench.allSatisfy { abs($0.meanConcentricVelocity - 0.5) < 0.1 })
     }
 
+    @Test func rowCountsShortFastPulls() {
+        let rom = 0.35
+        let pulls = [0.45, 0.5, 0.55, 0.65, 0.8]
+        var pieces: [TraceBuilder.Piece] = [.hold(1.5)]
+        for u in pulls { pieces += Self.liftFirstRep(rom: rom, up: u, down: 0.8, top: 0.3, bottom: 0.5) }
+        pieces.append(.hold(1.0))
+        let r = run(.row, pieces)
+        #expect(r.all.count == pulls.count)
+        for (rep, u) in zip(r.all, pulls) {
+            let truth = rom / u
+            #expect(abs(rep.meanConcentricVelocity - truth) / truth < 0.12, "rep \(rep.index): \(rep.meanConcentricVelocity) vs \(truth)")
+        }
+    }
+
     @Test func liftFirstIgnoresUnpairedLift() {
         // Standing up after the last deadlift: a big rise with no lowering after it.
         var pieces: [TraceBuilder.Piece] = [.hold(1.5)]

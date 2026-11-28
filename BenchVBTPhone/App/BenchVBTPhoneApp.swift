@@ -57,5 +57,6 @@ struct RootTabView: View {
                 SettingsView()
             }
         }
+        .whatsNewOnUpdate()
     }
 }

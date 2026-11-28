@@ -20,10 +20,16 @@ final class PhoneSync: NSObject {
     /// True between tapping "Start on Apple Watch" and the watch reporting in.
     private(set) var isStarting = false
     private(set) var startError: String?
+    /// True between tapping "End Set" and the watch reporting the set ended.
+    private(set) var isEnding = false
+    private(set) var endError: String?
 
     /// Application context is replaced wholesale on every update, so keep the merged dict.
     @ObservationIgnored private var context: [String: Any] = [:]
     @ObservationIgnored private var startTimeout: Task<Void, Never>?
+    @ObservationIgnored private var endTimeout: Task<Void, Never>?
+    /// The values of the last "Start on Apple Watch", until the watch's live mirror shows them.
+    @ObservationIgnored private var pendingStart: (values: [String: Any], exercise: Exercise, weightLb: Double)?
 
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var requestedThisLaunch = false
@@ -71,6 +77,7 @@ final class PhoneSync: NSObject {
                                      SyncProtocol.startRequestedAtKey: Date.now,
                                      SyncProtocol.thresholdKey: thresholdPercent]
         updateContext(values)
+        pendingStart = (values, exercise, weightLb)
         if WCSession.default.isReachable {
             WCSession.default.sendMessage(values, replyHandler: nil, errorHandler: nil)
         }
@@ -91,9 +98,41 @@ final class PhoneSync: NSObject {
         }
     }
 
-    /// Ends the set on the watch (it saves and syncs as usual).
+    /// Ends the set on the watch (it saves and syncs as usual). Sent as an acknowledged
+    /// message when the watch is reachable, otherwise queued; either way it names the set, so
+    /// a late delivery can't end a different one.
     func endSetOnWatch() {
-        send(command: .endSet)
+        let s = WCSession.default
+        guard WCSession.isSupported(), s.activationState == .activated else {
+            endError = "Can't reach the watch. End the set there."
+            return
+        }
+        var message: [String: Any] = [SyncProtocol.commandKey: SyncProtocol.Command.endSet.rawValue]
+        if let start = live?.startedAt { message[SyncProtocol.endSetStartedAtKey] = start }
+        isEnding = true
+        endError = nil
+        nonisolated(unsafe) let payload = message
+        if s.isReachable {
+            s.sendMessage(payload, replyHandler: { _ in }, errorHandler: { _ in
+                // Not delivered: queue it instead (the watch checks it's still the same set).
+                WCSession.default.transferUserInfo(payload)
+            })
+        } else {
+            s.transferUserInfo(payload)
+        }
+        endTimeout?.cancel()
+        endTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard let self, !Task.isCancelled, self.isEnding else { return }
+            self.isEnding = false
+            self.endError = "The watch hasn't ended the set yet. Raise your wrist to wake it, or end it there."
+        }
+    }
+
+    private func endFinished() {
+        isEnding = false
+        endError = nil
+        endTimeout?.cancel()
     }
 
     /// Ask the watch for its current state (e.g. when the phone app comes to the foreground).
@@ -129,6 +168,22 @@ final class PhoneSync: NSObject {
         s.transferUserInfo([SyncProtocol.deletedKey: data])
     }
 
+    /// The watch started before our weight/lift reached it (cold launch): send them again now
+    /// that it's listening. It applies them to the running set.
+    private func resendStartIfWrong(_ state: LiveSetState) {
+        guard let p = pendingStart else { return }
+        let requestedAt = p.values[SyncProtocol.startRequestedAtKey] as? Date ?? .distantPast
+        guard Date.now.timeIntervalSince(requestedAt) < 120 else { pendingStart = nil; return }
+        if abs(state.weightLb - p.weightLb) < 0.1, (state.exercise ?? .benchPress) == p.exercise {
+            pendingStart = nil
+            return
+        }
+        let s = WCSession.default
+        guard s.isReachable else { return }
+        nonisolated(unsafe) let values = p.values
+        s.sendMessage(values, replyHandler: nil, errorHandler: nil)
+    }
+
     fileprivate func refreshState() {
         let s = WCSession.default
         isPaired = s.isPaired
@@ -149,6 +204,9 @@ final class PhoneSync: NSObject {
                 isStarting = false
                 startError = nil
                 startTimeout?.cancel()
+                resendStartIfWrong(state)
+            } else {
+                endFinished()
             }
         }
         guard let context = container?.mainContext else { return }
@@ -159,6 +217,12 @@ final class PhoneSync: NSObject {
         if let data = info[SyncProtocol.setsKey] as? Data,
            let records = SyncProtocol.decode([SetRecord].self, from: data), !records.isEmpty {
             context.upsert(records)
+            // The set we were ending arrived (the idle live message may not have, if the watch
+            // went out of reach right after saving).
+            if let start = live?.startedAt, records.contains(where: { abs($0.date.timeIntervalSince(start)) < 1 }) {
+                live = nil
+                endFinished()
+            }
             lastReceived = .now
             UserDefaults.standard.set(lastReceived, forKey: "sync.lastReceived")
         }
