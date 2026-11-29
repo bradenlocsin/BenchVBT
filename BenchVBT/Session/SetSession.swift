@@ -203,12 +203,12 @@ final class SetSession {
         streamer = nil
         let finished = pipeline?.finish()
         pipeline = nil
-        let endedID = setID
-        setID = UUID() // ignore any rep callbacks still in flight
-
+        // Count the reps only End Set flushed out before dropping callbacks for this set, so
+        // the watch screen and the phone's live card see them too.
         if let finished {
-            handle(finished.flushed, setID: endedID, haptics: false)
+            handle(finished.flushed, setID: setID, haptics: false)
         }
+        setID = UUID() // ignore any rep callbacks still in flight
         let reps = finished?.allReps ?? []
         if !reps.isEmpty {
             var t = SetVelocityTracker(thresholdPercent: thresholdPercent)

@@ -53,7 +53,9 @@ enum UpdateLog {
             .init(kind: .new, text: "This update log."),
             .init(kind: .fixed, text: "The weight you pick on your iPhone now carries over to your watch when you start a set from the phone."),
             .init(kind: .fixed, text: "End Set on your iPhone now ends the set on your watch, and tells you if the watch hasn't responded."),
-            .init(kind: .known, text: "Lat pulldowns can undercount when you do reps back to back without pausing. A fix is in progress."),
+            .init(kind: .improved, text: "Reps now show up on your iPhone as you do them, not only after the set."),
+            .init(kind: .fixed, text: "Overhead press and lat pulldown no longer undercount when you do reps back to back without pausing."),
+            .init(kind: .improved, text: "Bar speed stays more consistent across long sets with no pauses between reps."),
             .init(kind: .known, text: "Curls can count an extra rep if you shake your arm out before starting."),
         ]),
         AppRelease(version: "1.1", changes: [

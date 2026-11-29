@@ -60,6 +60,9 @@ public struct RepDetectorConfig: Sendable, Codable, Equatable {
     public var lockoutQuietDuration: Double = 0.15
     /// …where the bar has slowed below this fraction of the rep's peak velocity.
     public var lockoutVelocityFraction: Double = 0.25
+    /// …and the bar rises less than this after it, m (a grinder slows and goes quiet long
+    /// before lockout).
+    public var lockoutMaxRemainingRise: Double = 0.03
     /// Below this depth (m) the segment doesn't count as "in a rep" for the check above.
     public var midPressMinDepth: Double = 0.06
     /// Quiet this long → segment ends regardless of the velocity estimate.
@@ -99,6 +102,35 @@ public struct RepDetectorConfig: Sendable, Codable, Equatable {
     public var maxPauseDuration: Double = 5
     /// Safety valve: force-analyze a segment that never settles.
     public var maxSegmentDuration: Double = 45
+    /// Back-to-back reps never let the wrist go still, so one segment can span a whole set:
+    /// its reps only come out at the end, and velocity drift over 20+ s shrinks later reps
+    /// below `minConcentricDisplacement`. So the segment is also split at each rep's
+    /// turnaround (lockout for bench and squat, the bottom for concentric-first lifts), found
+    /// with a leaky velocity estimate that restarts at every split. A split only sticks when
+    /// the piece before it holds a rep, so motion that isn't a rep never cuts one in half.
+    public var splitWithinSegments: Bool = true
+    /// The closing phase of a rep (concentric, or the lowering for concentric-first lifts)
+    /// must cover this fraction of the minimum rep range before a split is tried.
+    public var splitClosingFraction: Double = 0.6
+    /// …and the bar must move back this far in the opposite direction, m.
+    public var splitReverseDisplacement: Double = 0.03
+    /// Hysteresis of the split detector's direction, m/s.
+    public var splitVelocityHysteresis: Double = 0.05
+    /// Leak of the split detector's velocity (bounds drift between splits), s.
+    public var splitVelocityTimeConstant: Double = 2.0
+    /// Time constant of the split detector's bias estimate (a running mean of acceleration;
+    /// over whole reps the true mean is zero), s.
+    public var splitBiasTimeConstant: Double = 3.0
+    /// Where to split is taken from a second, less leaky copy of the estimate: the fast leak
+    /// that makes turnarounds easy to spot also pulls its zero crossing early after a long
+    /// press (by about distance ÷ time constant in m/s). Time constant, s…
+    public var splitPlacementTimeConstant: Double = 8.0
+    /// …and how long to wait for it to cross zero after the trigger, s.
+    public var splitPlacementWait: Double = 0.4
+    /// Eccentric-first lifts: each piece is analyzed this far past its split, s (see `trySplit`).
+    public var splitOverlap: Double = 0.25
+    /// …for as long as the speed since the split stays under this, m/s.
+    public var splitOverlapRestSpeed: Double = 0.08
     /// The working direction is down (lat pulldown): the vertical signal is flipped so the
     /// pull reads as the "concentric up" phase and everything else stays the same.
     public var invertVertical: Bool = false
@@ -141,6 +173,36 @@ public final class RepDetector {
     /// Concentric-first lifts: a concentric that ended a segment (long hold at lockout)
     /// waiting for its eccentric at the start of the next one.
     private var pendingConcentric: SegmentAnalyzer.Candidate?
+    /// Split detector (see `splitWithinSegments`): velocity and position since the last split.
+    private var split = SplitTracker()
+    /// Turnarounds in the current segment where a split was tried but found no rep (e.g. the
+    /// piece was all setup). A later split may start from one of them instead: with setup
+    /// motion in front, a long piece's drift can merge the first rep into the setup.
+    private var failedSplits: [Int] = []
+
+    private struct SplitTracker {
+        /// Slow average of acceleration: leftover bias, which would otherwise build up in `v`.
+        var aMean = 0.0
+        var v = 0.0
+        var p = 0.0
+        /// Sign of `v` on the previous sample, and where it last crossed zero.
+        var rawSign = 0
+        var zeroIndex = 0
+        var zeroPos = 0.0
+        /// Current direction (after hysteresis) and where it began.
+        var sign = 0
+        var startIndex = 0
+        var startPos = 0.0
+        /// The phase before the current one: direction, distance (m) and first sample.
+        var previous: (sign: Int, displacement: Double, start: Int)?
+        var tried = false
+        /// Less leaky copy of `v`, for placing the split (see `splitPlacementTimeConstant`).
+        var slowV = 0.0
+        var slowSign = 0
+        var slowZeroIndex = 0
+        /// A split that is due: the fast estimate's crossing, and when to stop waiting.
+        var pending: (index: Int, deadline: Double)?
+    }
 
     public init(config: RepDetectorConfig = RepDetectorConfig()) {
         self.config = config
@@ -197,8 +259,12 @@ public final class RepDetector {
             segment.append(MotionSample(t: s.t, a: s.a - segmentBias, gravity: s.gravity))
             preRoll.removeAll(keepingCapacity: true)
             vGate = 0
+            split = SplitTracker()
+            failedSplits.removeAll()
             for k in segment.indices.dropFirst() {
-                vGate += 0.5 * (segment[k].a + segment[k - 1].a) * (segment[k].t - segment[k - 1].t)
+                let step = segment[k].t - segment[k - 1].t
+                vGate += 0.5 * (segment[k].a + segment[k - 1].a) * step
+                trackSplit(a: segment[k].a, dt: step, index: k)
             }
             events.append(.segmentStart(t: segment[0].t))
             return []
@@ -206,6 +272,10 @@ public final class RepDetector {
         case .moving:
             segment.append(MotionSample(t: s.t, a: ac, gravity: s.gravity))
             vGate = (vGate + ac * dt) * exp(-dt / config.velocityGateTimeConstant)
+            if config.splitWithinSegments, let k = trackSplit(a: af, dt: dt, index: segment.count - 1) {
+                let reps = trySplit(at: k)
+                if !reps.isEmpty { return reps }
+            }
             var settled = quiet && quietDuration >= config.longStillDuration
             if !settled, quiet, quietDuration >= config.minStillDuration, abs(vGate) < config.stillVelocityGate,
                s.t >= nextShapeCheck {
@@ -230,6 +300,117 @@ public final class RepDetector {
         return closeSegment()
     }
 
+    /// Updates the split detector with one sample; returns the segment index to split at when
+    /// a rep's closing phase has just reversed.
+    @discardableResult
+    private func trackSplit(a: Double, dt: Double, index: Int) -> Int? {
+        split.aMean += (a - split.aMean) * min(1, dt / config.splitBiasTimeConstant)
+        split.v = (split.v + (a - split.aMean) * dt) * exp(-dt / config.splitVelocityTimeConstant)
+        split.slowV = (split.slowV + (a - split.aMean) * dt) * exp(-dt / config.splitPlacementTimeConstant)
+        let slowRaw = split.slowV > 0 ? 1 : -1
+        if slowRaw != split.slowSign {
+            split.slowSign = slowRaw
+            split.slowZeroIndex = index
+        }
+        if split.pending != nil { return placeSplit(index: index, closing: config.concentricFirst ? -1 : 1) }
+        split.p += split.v * dt
+        let raw = split.v > 0 ? 1 : -1
+        if raw != split.rawSign {
+            split.rawSign = raw
+            split.zeroIndex = index
+            split.zeroPos = split.p
+        }
+        if abs(split.v) > config.splitVelocityHysteresis, raw != split.sign {
+            if split.sign != 0 { split.previous = (split.sign, split.zeroPos - split.startPos, split.startIndex) }
+            split.sign = raw
+            split.startIndex = split.zeroIndex
+            split.startPos = split.zeroPos
+            split.tried = false
+        }
+        // The rep's last phase: up for eccentric-first lifts, down for concentric-first.
+        let closing = config.concentricFirst ? -1 : 1
+        let minClosing = config.splitClosingFraction
+            * (config.concentricFirst ? config.minEccentricDisplacement : config.minConcentricDisplacement)
+        guard !split.tried, split.sign == -closing, let prev = split.previous, prev.sign == closing,
+              abs(prev.displacement) >= minClosing,
+              abs(split.p - split.startPos) >= config.splitReverseDisplacement,
+              split.startIndex > 0 else { return nil }
+        split.tried = true
+        split.pending = (index: split.startIndex, deadline: segment[index].t + config.splitPlacementWait)
+        return placeSplit(index: index, closing: closing)
+    }
+
+    /// Once a split is due, cut where the slow estimate crosses into the reverse direction
+    /// (or at the fast estimate's crossing if it hasn't within `splitPlacementWait`).
+    private func placeSplit(index: Int, closing: Int) -> Int? {
+        guard let pending = split.pending else { return nil }
+        let crossed = split.slowSign == -closing && split.slowZeroIndex >= pending.index - Int(0.3 * config.nominalSampleRate)
+        if crossed || segment[index].t >= pending.deadline {
+            split.pending = nil
+            return crossed ? split.slowZeroIndex : pending.index
+        }
+        return nil
+    }
+
+    /// Analyzes the segment up to the turnaround at `k` (velocity ≈ 0 there) and emits its reps.
+    /// Keeps the split only if that piece holds a rep; otherwise the samples stay for the next
+    /// attempt and `k` is remembered as a possible later start.
+    private func trySplit(at k: Int) -> [RepResult] {
+        let saved = (reps, events, pendingEccentric, pendingConcentric)
+        let splitTime = segment[k].t
+        // A split can land just short of a held lockout. Extend the piece into the hold (while
+        // the bar stays at rest after the split) so the lockout is inside it; reps that start
+        // after the split belong to the next piece. Not into the next rep's motion: a piece
+        // must end at rest for its drift correction. (Concentric-first lifts split after the
+        // lowering, which doesn't set the rep's speed.)
+        var end = k
+        if !config.concentricFirst {
+            let limit = min(segment.count - 1, k + Int(config.splitOverlap * config.nominalSampleRate))
+            var v = 0.0
+            var j = k
+            while j < limit {
+                v += 0.5 * (segment[j + 1].a + segment[j].a) * (segment[j + 1].t - segment[j].t)
+                guard abs(v) <= config.splitOverlapRestSpeed else { break }
+                j += 1
+            }
+            end = j
+        }
+        func analyze(from start: Int) -> SegmentAnalyzer.Analysis {
+            var a = SegmentAnalyzer.analyze(Array(segment[start...end]), config: config)
+            a.reps.removeAll { $0.bottomTime >= splitTime }
+            if let c = a.trailingConcentric, c.bottomTime >= splitTime { a.trailingConcentric = nil }
+            a.trailingEccentric = nil // the next piece starts with it
+            return a
+        }
+        // Earlier pieces before a failed split held no rep, so starting there loses nothing.
+        // Keep the start that finds the most reps (the earliest on a tie).
+        var best: (start: Int, count: Int)?
+        for start in [0] + failedSplits.suffix(3) {
+            let n = emit(analyze(from: start)).count
+            (reps, events, pendingEccentric, pendingConcentric) = saved
+            if n > (best?.count ?? 0) { best = (start, n) }
+        }
+        guard let best else {
+            failedSplits.append(k)
+            return []
+        }
+        let out = emit(analyze(from: best.start))
+        // Reps were appended to `events` before the split marker; put the marker first.
+        events.insert(contentsOf: [.segmentEnd(t: splitTime), .segmentStart(t: splitTime)],
+                      at: events.count - out.count)
+        segment.removeFirst(k)
+        failedSplits.removeAll()
+        split.zeroIndex = max(0, split.zeroIndex - k)
+        split.slowZeroIndex = max(0, split.slowZeroIndex - k)
+        split.startIndex = max(0, split.startIndex - k)
+        split.p -= split.startPos
+        split.zeroPos -= split.startPos
+        split.startPos = 0
+        split.previous = nil
+        vGate = split.v
+        return out
+    }
+
     private func closeSegment() -> [RepResult] {
         let samples = segment
         segment.removeAll(keepingCapacity: true)
@@ -237,8 +418,10 @@ public final class RepDetector {
         // Re-seed stillness bias tracking from where we are now.
         bias = segmentBias
         events.append(.segmentEnd(t: samples.last?.t ?? 0))
+        return emit(SegmentAnalyzer.analyze(samples, config: config))
+    }
 
-        let analysis = SegmentAnalyzer.analyze(samples, config: config)
+    private func emit(_ analysis: SegmentAnalyzer.Analysis) -> [RepResult] {
         if config.concentricFirst { return emitConcentricFirst(analysis) }
         var out: [RepResult] = []
         for (k, cand) in analysis.reps.enumerated() {
@@ -371,6 +554,9 @@ public enum SegmentAnalyzer {
             // through a short lockout pause into the next rep.
             if let peakIdx = vc.indices.max(by: { vc[$0] < vc[$1] }) {
                 let peakV = vc[peakIdx]
+                // Position along the phase, to check the bar has really stopped rising: a grinder
+                // goes quiet (near-constant slow speed) well before lockout.
+                let rise = Integrate.cumulative(vc[...], Array(t[p.start...p.end])[...])
                 let need = max(2, Int(config.lockoutQuietDuration * fs))
                 var run = 0
                 var k = p.start + peakIdx
@@ -378,7 +564,10 @@ public enum SegmentAnalyzer {
                     if abs(a[k]) < config.stillAccelThreshold { run += 1 } else { run = 0 }
                     if run >= need {
                         let start = k - run + 1
-                        if vc[start - p.start] < config.lockoutVelocityFraction * peakV { top = max(bottom + 2, start); break }
+                        if vc[start - p.start] < config.lockoutVelocityFraction * peakV,
+                           rise[top - p.start] - rise[start - p.start] < config.lockoutMaxRemainingRise {
+                            top = max(bottom + 2, start); break
+                        }
                     }
                     k += 1
                 }

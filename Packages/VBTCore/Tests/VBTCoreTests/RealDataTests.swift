@@ -11,11 +11,22 @@ struct RealDataTests {
         return try DebugTrace.samples(contentsOf: url)
     }
 
-    private func run(_ samples: [MotionSample]) -> (all: [RepResult], live: [RepResult]) {
-        let d = RepDetector()
+    private func run(_ samples: [MotionSample], _ exercise: Exercise = .benchPress) -> (all: [RepResult], live: [RepResult]) {
+        let d = RepDetector(config: exercise.detectorConfig)
         let live = d.process(samples)
         d.flush()
         return (d.reps, live)
+    }
+
+    /// Longest wait from a rep's lockout (or bottom, for concentric-first lifts) to the
+    /// detector reporting it, s. Reps reported only at End Set count as infinite.
+    private func worstDelay(_ samples: [MotionSample], _ exercise: Exercise) -> Double {
+        let d = RepDetector(config: exercise.detectorConfig)
+        var worst = 0.0
+        for s in samples {
+            for r in d.process(s) { worst = max(worst, s.t - r.topTime) }
+        }
+        return d.flush().isEmpty ? worst : .infinity
     }
 
     @Test func emptyBar45x5() throws {
@@ -53,9 +64,45 @@ struct RealDataTests {
         let normal = mcv[0..<4], slow = mcv[5..<8]
         #expect(slow.max()! < normal.min()! * 0.6, "slow reps should read much slower: \(mcv)")
         #expect(mcv[8] > slow.max()! * 1.5, "final fast rep should read fast again: \(mcv)")
-        for r in reps { #expect((0.33...0.55).contains(r.concentricDisplacement), "ROM \(r.concentricDisplacement)") }
+        // One deliberately slow rep (2.3 s) reads 0.30 m: the in-segment split lands a little
+        // before its lockout. The others read 0.38–0.47 m.
+        for r in reps { #expect((0.28...0.55).contains(r.concentricDisplacement), "ROM \(r.concentricDisplacement)") }
         // Velocity loss over the set crosses a 20% threshold.
         var tracker = SetVelocityTracker(thresholdPercent: 20)
         #expect(mcv.map { tracker.add(mcv: $0) }.contains { $0.rackIt })
+    }
+
+    // Sets where the wrist never went still between reps, so one motion segment spanned the
+    // whole set. Before reps were split out within a segment, every rep waited for the end of
+    // the set (the phone's live count sat at 0) and drift shrank later reps until they were
+    // dropped (3 of 8 counted on the press, 2 of 8 on the pulldown).
+
+    @Test func continuous225x10ReportsEachRepLive() throws {
+        let samples = try load("real-225x10-continuous")
+        let (reps, live) = run(samples)
+        #expect(reps.count == 10)
+        #expect(live.count == 10)
+        #expect(worstDelay(samples, .benchPress) < 3, "old detector: 27 s")
+        // Drift used to stretch ROM from 0.26 to 0.45 m across the set; the first 8 reps
+        // (before the grinders) should now agree with each other.
+        let rom = reps.prefix(8).map(\.concentricDisplacement)
+        #expect(rom.max()! - rom.min()! < 0.2, "ROM \(rom)")
+    }
+
+    @Test func overheadPressBackToBack() throws {
+        let samples = try load("real-ohp-140x8")
+        let (reps, live) = run(samples, .overheadPress)
+        #expect(reps.count == 8, "old detector: 3")
+        #expect(live.count == 8)
+        #expect(worstDelay(samples, .overheadPress) < 3.5)
+        for r in reps { #expect((0.15...0.7).contains(r.concentricDisplacement), "ROM \(r.concentricDisplacement)") }
+    }
+
+    @Test func latPulldownBackToBack() throws {
+        let samples = try load("real-pulldown-200x8")
+        let (reps, live) = run(samples, .latPulldown)
+        #expect(reps.count == 8, "old detector: 2")
+        #expect(live.count == 8)
+        #expect(worstDelay(samples, .latPulldown) < 3.5)
     }
 }

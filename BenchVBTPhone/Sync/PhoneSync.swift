@@ -31,6 +31,8 @@ final class PhoneSync: NSObject {
     /// The values of the last "Start on Apple Watch", until the watch's live mirror shows them.
     @ObservationIgnored private var pendingStart: (values: [String: Any], exercise: Exercise, weightLb: Double)?
 
+    /// Newest live state applied, so an older copy (the application context) can't replace it.
+    @ObservationIgnored private var lastLiveSentAt = Date.distantPast
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var requestedThisLaunch = false
 
@@ -198,7 +200,12 @@ final class PhoneSync: NSObject {
 
     fileprivate func apply(_ info: [String: Any]) {
         if let data = info[SyncProtocol.liveKey] as? Data,
-           let state = SyncProtocol.decode(LiveSetState.self, from: data) {
+           let state = SyncProtocol.decode(LiveSetState.self, from: data),
+           // The application context keeps the watch's last state: ignore a running set it
+           // never closed (app killed mid-set) and anything older than what we have.
+           !(state.isActive && Date.now.timeIntervalSince(state.sentAt) > 120),
+           state.sentAt >= lastLiveSentAt {
+            lastLiveSentAt = state.sentAt
             live = state.isActive ? state : nil
             if state.isActive {
                 isStarting = false
@@ -231,7 +238,11 @@ final class PhoneSync: NSObject {
 
 extension PhoneSync: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        Task { @MainActor in self.refreshState() }
+        nonisolated(unsafe) let context = session.receivedApplicationContext
+        Task { @MainActor in
+            self.refreshState()
+            self.apply(context)
+        }
     }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -256,6 +267,12 @@ extension PhoneSync: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         nonisolated(unsafe) let info = message
+        Task { @MainActor in self.apply(info) }
+    }
+
+    /// The watch's latest live state (fallback for dropped live messages).
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        nonisolated(unsafe) let info = applicationContext
         Task { @MainActor in self.apply(info) }
     }
 }

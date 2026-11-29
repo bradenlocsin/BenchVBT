@@ -31,13 +31,17 @@ final class WatchSync: NSObject {
         transfer([SyncProtocol.deletedKey: data])
     }
 
-    /// Live mirror for the phone. Messages only arrive while the phone app is in the
-    /// foreground, which is exactly when the live card is visible.
+    /// Live mirror for the phone. An instant message when the phone is reachable; the latest
+    /// state also goes into the application context, which the phone gets the next time it
+    /// hears from the watch, so a dropped message (phone app in the background, out of reach
+    /// for a moment) can't leave its live card stuck on an old count.
     func sendLive(_ state: LiveSetState) {
         let s = WCSession.default
-        guard WCSession.isSupported(), s.activationState == .activated, s.isReachable,
+        guard WCSession.isSupported(), s.activationState == .activated,
               let data = SyncProtocol.encode(state) else { return }
-        s.sendMessage([SyncProtocol.liveKey: data], replyHandler: nil, errorHandler: nil)
+        let payload = [SyncProtocol.liveKey: data]
+        try? s.updateApplicationContext(payload)
+        if s.isReachable { s.sendMessage(payload, replyHandler: nil, errorHandler: nil) }
     }
 
     /// Resolves once WCSession has activated (or after `timeout`), so a launch from the
