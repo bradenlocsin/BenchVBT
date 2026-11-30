@@ -58,7 +58,7 @@ targets:
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(BENCHVBT_BUNDLE_ID)
         INFOPLIST_KEY_NSHealthShareUsageDescription: BenchVBT reads workout data to run a strength-training session.
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT saves your bench workouts to Health.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT saves your strength workouts to Health.
         INFOPLIST_KEY_NSMotionUsageDescription: BenchVBT uses wrist motion to measure bar velocity.
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: NO
@@ -91,7 +91,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.healthcare-fitness
         INFOPLIST_KEY_NSHealthShareUsageDescription: BenchVBT reads your body weight from Apple Health.
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT starts bench workouts on your Apple Watch and saves your body weight to Apple Health.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: BenchVBT starts strength workouts on your Apple Watch and saves your body weight to Apple Health.
         TARGETED_DEVICE_FAMILY: "1"
 
 schemes:

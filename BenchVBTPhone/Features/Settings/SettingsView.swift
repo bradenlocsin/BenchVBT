@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(PhoneSync.self) private var sync
     @Environment(\.modelContext) private var context
     @Query(sort: \BenchSet.date) private var sets: [BenchSet]
+    @Query private var bodyWeights: [BodyWeightEntry]
 
     @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
     @AppStorage(PhoneSettingsKeys.mvt) private var mvt: Double = OneRepMax.benchMVT
@@ -243,14 +244,14 @@ struct SettingsView: View {
                 confirmDelete = true
             } label: {
                 Label("Delete all data", systemImage: "trash")
-                    .foregroundStyle(sets.isEmpty ? Color.secondary : Theme.danger)
+                    .foregroundStyle(hasData ? Theme.danger : Color.secondary)
             }
-            .disabled(sets.isEmpty)
-            .confirmationDialog("Delete all \(sets.count) sets?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete All Sets", role: .destructive, action: deleteAll)
+            .disabled(!hasData)
+            .confirmationDialog("Delete all BenchVBT data?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete Everything", role: .destructive, action: deleteAll)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes every set from this iPhone and from BenchVBT on your Apple Watch. It can't be undone — export a CSV first if you want a copy.")
+                Text("This removes all \(sets.count) sets from this iPhone and from BenchVBT on your Apple Watch, plus all \(bodyWeights.count) body-weight entries. Workouts and weights already saved to Apple Health stay there. It can't be undone — export a CSV first if you want a copy of your sets.")
             }
         } header: {
             Text("Data")
@@ -259,11 +260,15 @@ struct SettingsView: View {
         }
     }
 
+    private var hasData: Bool { !sets.isEmpty || !bodyWeights.isEmpty }
+
     private func deleteAll() {
         let ids = sets.map(\.uuid)
         withAnimation {
             context.deleteSets(withIDs: ids)
+            for entry in bodyWeights { context.delete(entry) }
         }
+        try? context.save()
         sync.sendDeletion(ids)
     }
 
@@ -286,7 +291,7 @@ struct SettingsView: View {
                     .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("BenchVBT").font(.headline)
-                    Text("Velocity-based bench training").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Velocity-based strength training").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             .padding(.vertical, 4)
