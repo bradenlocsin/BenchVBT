@@ -32,6 +32,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     /// When "last rep was all I had" was last changed by hand (on the phone). nil if never, or
     /// from an older build. The newer edit wins when copies are merged.
     public var lastRepWasMaxEditedAt: Date?
+    /// When the spotted-rep count was last changed by hand (on either device). It covers
+    /// `reps`, `spottedReps`, `bestMCV` and `velocityLossPercent` together, since marking reps
+    /// spotted recomputes all four. nil if never, or from an older build.
+    public var spottedEditedAt: Date?
 
     /// "Last rep was all I had", false when unknown.
     public var lastRepWasMax: Bool {
@@ -44,8 +48,9 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
                 bestMCV: Double? = nil, velocityLossPercent: Double? = nil,
                 thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
                 exercise: Exercise = .benchPress, lastRepWasMax: Bool? = false,
-                lastRepWasMaxEditedAt: Date? = nil) {
+                lastRepWasMaxEditedAt: Date? = nil, spottedEditedAt: Date? = nil) {
         self.id = id
+        self.spottedEditedAt = spottedEditedAt
         self.lastRepWasMaxIfKnown = lastRepWasMax
         self.lastRepWasMaxEditedAt = lastRepWasMaxEditedAt
         self.exercise = exercise
@@ -65,7 +70,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
         case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
-        case lastRepWasMaxIfKnown = "lastRepWasMax", lastRepWasMaxEditedAt
+        case lastRepWasMaxIfKnown = "lastRepWasMax", lastRepWasMaxEditedAt, spottedEditedAt
     }
 
     /// Tolerates records from older builds (no `spottedReps`, `lastRepWasMax`).
@@ -87,6 +92,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         // Missing means "not said", not false: it must not clear a value set on the phone.
         lastRepWasMaxIfKnown = try c.decodeIfPresent(Bool.self, forKey: .lastRepWasMaxIfKnown)
         lastRepWasMaxEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastRepWasMaxEditedAt)
+        spottedEditedAt = try c.decodeIfPresent(Date.self, forKey: .spottedEditedAt)
     }
 
     /// Clean + spotted reps — every rep the bar went up.

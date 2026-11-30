@@ -121,6 +121,9 @@ final class WorkoutManager: NSObject {
 
     /// Ends the workout and saves it to Health.
     func end() async {
+        // A recovery still in flight would otherwise adopt the workout right after this
+        // returned, leaving it running after the user ended it.
+        if let recovery { await recovery.value }
         guard let session else { return }
         // Clear first: ending fires the delegate, which must not treat this as external.
         let builder = self.builder

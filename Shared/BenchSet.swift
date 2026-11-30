@@ -35,6 +35,9 @@ final class BenchSet {
     /// When `lastRepWasMax` was last changed by hand; the newer edit wins when the watch's and
     /// phone's copies are merged (see `LastRepWasMaxSync`). Added in v1.3.1; nil = never edited.
     var lastRepWasMaxEditedAt: Date? = nil
+    /// When the spotted-rep count was last changed by hand; the newer edit wins when copies
+    /// are merged (see `EditSync`). Added in v1.3; nil = never edited.
+    var spottedEditedAt: Date? = nil
 
     init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
          repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
@@ -63,14 +66,20 @@ final class BenchSet {
                   isManualEntry: r.isManualEntry, spottedReps: r.spottedReps, exercise: r.exercise,
                   lastRepWasMax: r.lastRepWasMax)
         lastRepWasMaxEditedAt = r.lastRepWasMaxEditedAt
+        spottedEditedAt = r.spottedEditedAt
     }
 
     func update(from r: SetRecord) {
-        date = r.date; weightLb = r.weightLb; reps = r.reps
+        date = r.date; weightLb = r.weightLb
         repMCVs = r.repMCVs; repPeakVelocities = r.repPeakVelocities; repDurations = r.repDurations
-        bestMCV = r.bestMCV; velocityLossPercent = r.velocityLossPercent
         thresholdPercent = r.thresholdPercent; isManualEntry = r.isManualEntry
-        spottedReps = r.spottedReps
+        // Marking reps spotted changes these four together. A resent copy that hasn't seen a
+        // spotted edit made here must not undo it.
+        if EditSync.incomingWins(localEditedAt: spottedEditedAt, incomingEditedAt: r.spottedEditedAt) {
+            reps = r.reps; spottedReps = r.spottedReps
+            bestMCV = r.bestMCV; velocityLossPercent = r.velocityLossPercent
+            spottedEditedAt = r.spottedEditedAt
+        }
         exerciseRaw = r.exercise.rawValue
         // Not a plain overwrite: a resent copy (or one from an older build) must not undo an
         // edit made here that it hasn't seen yet.
@@ -92,7 +101,8 @@ final class BenchSet {
                   repPeakVelocities: repPeakVelocities, repDurations: repDurations, bestMCV: bestMCV,
                   velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
                   isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise,
-                  lastRepWasMax: lastRepWasMax, lastRepWasMaxEditedAt: lastRepWasMaxEditedAt)
+                  lastRepWasMax: lastRepWasMax, lastRepWasMaxEditedAt: lastRepWasMaxEditedAt,
+                  spottedEditedAt: spottedEditedAt)
     }
 
     var exercise: Exercise { Exercise(stored: exerciseRaw) }
@@ -103,7 +113,12 @@ final class BenchSet {
     var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }
 
     /// Marks the last `count` reps as spotted (0 clears) and recomputes best/velocity loss.
-    func setSpotted(_ count: Int) { update(from: record.markingSpotted(count)) }
+    /// The user marked (or cleared) spotted reps on this device.
+    func setSpotted(_ count: Int, at date: Date = .now) {
+        var r = record.markingSpotted(count)
+        r.spottedEditedAt = date
+        update(from: r)
+    }
 
     /// "225 × 5" or "225 × 5 +1" when reps were spotted.
     var loadLabel: String {

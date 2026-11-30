@@ -90,6 +90,20 @@ struct SyncRulesTests {
 
     // MARK: Last rep was max
 
+    @Test func spottedEditFromAnOlderCopyIsIgnored() {
+        #expect(!EditSync.incomingWins(localEditedAt: t0, incomingEditedAt: nil))
+        #expect(EditSync.incomingWins(localEditedAt: nil, incomingEditedAt: nil))
+        #expect(EditSync.incomingWins(localEditedAt: t0, incomingEditedAt: t0.addingTimeInterval(1)))
+        #expect(!EditSync.incomingWins(localEditedAt: t0, incomingEditedAt: t0.addingTimeInterval(-1)))
+    }
+
+    @Test func spottedEditTimeRoundTrips() throws {
+        let r = SetRecord(date: t0, weightLb: 225, reps: 4, spottedReps: 1, spottedEditedAt: t0)
+        let data = try #require(SyncProtocol.encode([r]))
+        let back = try #require(SyncProtocol.decode([SetRecord].self, from: data))
+        #expect(back.first?.spottedEditedAt == t0)
+    }
+
     @Test func lastRepWasMaxNewerEditWins() {
         let r = LastRepWasMaxSync.merge(local: true, localEditedAt: t0,
                                         incoming: false, incomingEditedAt: t0.addingTimeInterval(1))
@@ -97,8 +111,9 @@ struct SyncRulesTests {
         let k = LastRepWasMaxSync.merge(local: true, localEditedAt: t0,
                                         incoming: false, incomingEditedAt: t0.addingTimeInterval(-1))
         #expect(k.value == true && k.editedAt == t0)
+        // Same-second edits: the copy arriving later is the later edit.
         let tie = LastRepWasMaxSync.merge(local: true, localEditedAt: t0, incoming: false, incomingEditedAt: t0)
-        #expect(tie.value == true)
+        #expect(tie.value == false)
     }
 
     @Test func lastRepWasMaxUntimedCopyNeverOverridesAnEdit() {

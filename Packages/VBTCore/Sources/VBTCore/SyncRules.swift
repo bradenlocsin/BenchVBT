@@ -76,19 +76,30 @@ public struct Tombstones: Codable, Sendable, Equatable {
 /// "Last rep was all I had" is set on the phone, but the watch resends its copy of every set
 /// on each full-history request, which can land before (or without) the phone's edit. So the
 /// most recent edit wins, and a copy that doesn't know the value can't clear it.
+/// Which copy of a hand-edited field to keep when the watch's and phone's copies meet.
+public enum EditSync {
+    /// - An incoming copy with no edit time only applies while ours has none either (an older
+    ///   build or a never-edited copy must not undo an edit made here).
+    /// - Otherwise the newer edit wins. On an exact tie the incoming copy wins: edit times
+    ///   travel as whole seconds, so two quick edits in the same second arrive with the same
+    ///   time and the later-arriving one is the later edit.
+    public static func incomingWins(localEditedAt: Date?, incomingEditedAt: Date?) -> Bool {
+        guard let incomingEditedAt else { return localEditedAt == nil }
+        guard let localEditedAt else { return true }
+        return incomingEditedAt >= localEditedAt
+    }
+}
+
 public enum LastRepWasMaxSync {
     /// The value and edit time to keep after merging an incoming copy into a local one.
     /// - An incoming copy that doesn't say (`incoming == nil`, an older build) keeps ours.
     /// - An incoming copy with no edit time only applies while ours has none either.
-    /// - Otherwise the strictly newer edit wins.
+    /// - Otherwise the newer edit wins (see `EditSync`).
     public static func merge(local: Bool, localEditedAt: Date?,
                              incoming: Bool?, incomingEditedAt: Date?) -> (value: Bool, editedAt: Date?) {
         guard let incoming else { return (local, localEditedAt) }
-        guard let incomingEditedAt else {
-            return localEditedAt == nil ? (incoming, nil) : (local, localEditedAt)
-        }
-        if let localEditedAt, localEditedAt >= incomingEditedAt { return (local, localEditedAt) }
-        return (incoming, incomingEditedAt)
+        return EditSync.incomingWins(localEditedAt: localEditedAt, incomingEditedAt: incomingEditedAt)
+            ? (incoming, incomingEditedAt) : (local, localEditedAt)
     }
 }
 
