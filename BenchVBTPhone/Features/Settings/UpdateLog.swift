@@ -48,6 +48,24 @@ struct AppRelease: Identifiable {
 enum UpdateLog {
     /// Add a new entry at the top for every version bump (MARKETING_VERSION in project.yml).
     static let releases: [AppRelease] = [
+        AppRelease(version: "1.3", changes: [
+            .init(kind: .new, text: "Estimated 1RM now shows a likely range, based on your reps, how slow your last reps got, and your load–velocity profile when it can be trusted."),
+            .init(kind: .new, text: "Projected 1RM 4 and 12 weeks out on Trends, once you have 4+ weeks and 6+ sessions of a lift. A projection, not a promise."),
+            .init(kind: .new, text: "A \"Last rep was all I had\" switch on each set teaches the estimate how slow your own last rep gets."),
+            .init(kind: .fixed, text: "Curl, pulldown and row no longer show inflated 1RMs."),
+            .init(kind: .fixed, text: "Shaking out your arm before curls no longer counts as reps."),
+            .init(kind: .improved, text: "Overhead press and pulldown speeds are steadier from rep to rep, and slow grinding reps are no longer dropped."),
+            .init(kind: .fixed, text: "Deleted sets no longer come back after syncing."),
+            .init(kind: .fixed, text: "Changing the velocity-loss target on your watch now sticks, and syncs to your iPhone."),
+            .init(kind: .fixed, text: "If your workout is ended from Control Center mid-set, the set is now saved."),
+            .init(kind: .improved, text: "Sensor problems now show on the watch during the set, not after."),
+            .init(kind: .improved, text: "The watch setup screen scrolls on smaller watches."),
+            .init(kind: .improved, text: "The watch's tracker now follows the bench weight you use most, not only 225."),
+            .init(kind: .new, text: "CSV export now includes which lift each set was."),
+            .init(kind: .improved, text: "Delete all data now removes body-weight entries too, and says exactly what it deletes."),
+            .init(kind: .improved, text: "Numbers and chart labels grow with your iPhone text size, and VoiceOver reads more of both apps."),
+            .init(kind: .improved, text: "If the app ever can't open your saved data, it now says so instead of crashing, and leaves your data untouched."),
+        ]),
         AppRelease(version: "1.2", changes: [
             .init(kind: .new, text: "Row (barbell or dumbbell) is now a lift you can track."),
             .init(kind: .new, text: "This update log."),
