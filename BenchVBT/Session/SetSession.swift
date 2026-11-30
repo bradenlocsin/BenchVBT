@@ -69,11 +69,14 @@ final class SetSession {
         repCount = 0; lastMCV = nil; bestMCV = nil; dropPercent = nil; rackIt = false
         repMCVs = []
         statusMessage = nil
-        publishLive()
         tracker = SetVelocityTracker(thresholdPercent: thresholdPercent)
+        // Before the first publish: the phone's End Set names the set by this start time,
+        // so publishing the previous set's date would make an End Set tapped during
+        // "Starting on watch" never match.
         setID = UUID()
         setStart = Date()
         let attempt = setID
+        publishLive()
 
         do {
             try await workout.requestAuthorization()
@@ -81,8 +84,9 @@ final class SetSession {
         } catch {
             statusMessage = "Workout failed: \(error.localizedDescription)"
         }
-        // End Set (from the phone) can land while HealthKit is still starting. That set is
-        // over; don't bring it back as a ghost set nobody can see ending.
+        // End Set (from the phone) can land while HealthKit is still starting. `endSet` has
+        // already stopped it (no sensors yet, no reps so nothing saved, phase idle, ended
+        // state published); don't bring it back as a ghost set nobody can see ending.
         guard phase == .starting, setID == attempt else { return }
 
         let useBatched = workout.isRunning && BatchedMotionStreamer.isAvailable
