@@ -33,6 +33,13 @@ public struct ArcDetectorConfig: Sendable, Codable, Equatable {
     /// The hand must rise (lift) or drop (return) at least this much, m. Twisting in place
     /// has no height change; a curl moves the hand ~0.4–0.6 m.
     public var minRise: Double = 0.08
+    /// A real rotation of angle θ about the joint moves the hand along a chord of 2·L·sin(θ/2).
+    /// Its height change must be at least / at most these fractions of that chord. Real curls
+    /// rise 0.56–1.08 × the chord; arm shaking before a set read 0.31× (a big rotation with
+    /// little height change) and 2.0× (more height change than the forearm can make: the
+    /// whole arm moved, or the hinge axis wasn't learned yet).
+    public var minRiseFraction: Double = 0.4
+    public var maxRiseFraction: Double = 1.5
     /// The return phase must sweep at least this fraction of the lift.
     public var minReturnRatio: Double = 0.4
     /// A phase is over once the hinge speed stays below this (rad/s) for `quietDuration`.
@@ -167,15 +174,19 @@ public final class ArcRepDetector {
         }
 
         func isLift(_ w: Sweep) -> Bool { config.liftIsUp ? w.rise > 0 : w.rise < 0 }
+        func plausibleRise(_ w: Sweep) -> Bool {
+            let chord = 2 * config.limbLength * sin(min(w.angle, .pi) / 2)
+            return abs(w.rise) >= config.minRiseFraction * chord && abs(w.rise) <= config.maxRiseFraction * chord
+        }
         func valid(_ w: Sweep) -> Bool {
             let deg = w.angle * 180 / .pi
             return deg >= config.minAngleDegrees && deg <= config.maxAngleDegrees
-                && abs(w.rise) >= config.minRise
+                && abs(w.rise) >= config.minRise && plausibleRise(w)
                 && w.duration >= config.minPhaseDuration && w.duration <= config.maxPhaseDuration
                 && w.purity >= config.minAxisPurity
         }
         func returns(_ r: Sweep, for l: Sweep) -> Bool {
-            r.sign != l.sign && !isLift(r) && abs(r.rise) >= config.minRise && r.angle >= config.minReturnRatio * l.angle && r.purity >= config.minAxisPurity
+            r.sign != l.sign && !isLift(r) && abs(r.rise) >= config.minRise && plausibleRise(r) && r.angle >= config.minReturnRatio * l.angle && r.purity >= config.minAxisPurity
         }
 
         var out: [RepResult] = []

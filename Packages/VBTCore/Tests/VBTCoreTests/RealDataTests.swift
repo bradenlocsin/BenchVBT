@@ -105,4 +105,18 @@ struct RealDataTests {
         #expect(live.count == 8)
         #expect(worstDelay(samples, .latPulldown) < 3.5)
     }
+
+    // Warm-up preacher curls: the arm shook for ~8 s before getting set on the pad, and that
+    // read as 2 extra reps (10 vs 8). Those "reps" rose 0.31× and 2.0× the height a forearm
+    // turning that far can make; real curls rise 0.56–1.08×.
+    @Test func curlWarmupShakingIsNotCounted() throws {
+        let url = try #require(Bundle.module.url(forResource: "real-curl-warmup-8", withExtension: "csv", subdirectory: "Fixtures"))
+        let arc = DebugTrace.arcSamples(csv: try String(contentsOf: url, encoding: .utf8))
+        let d = ArcRepDetector(config: try #require(Exercise.curl.arcConfig))
+        let live = d.process(arc)
+        d.flush()
+        #expect(d.reps.count == 8, "before the rise check: 10")
+        #expect(live.count == 8)
+        #expect(d.reps.first.map { $0.bottomTime > 8 } == true, "first rep starts after the shaking")
+    }
 }
