@@ -344,6 +344,15 @@ public final class RepDetector {
     /// (or at the fast estimate's crossing if it hasn't within `splitPlacementWait`).
     private func placeSplit(index: Int, closing: Int) -> Int? {
         guard let pending = split.pending else { return nil }
+        // Concentric-first lifts split at the bottom, where the next press or pull starts with a
+        // hard push. The slow estimate crosses there ~0.15–0.2 s late, when the bar is already
+        // moving at 0.2–0.3 m/s; the piece's drift correction assumes it ends at rest, so that
+        // speed was spread over the rep and later reps read slow and short (a friend's 180 lb
+        // press: ROM 0.67 → 0.23 m and one rep lost). The fast estimate crosses at the bottom.
+        if config.concentricFirst {
+            split.pending = nil
+            return pending.index
+        }
         let crossed = split.slowSign == -closing && split.slowZeroIndex >= pending.index - Int(0.3 * config.nominalSampleRate)
         if crossed || segment[index].t >= pending.deadline {
             split.pending = nil

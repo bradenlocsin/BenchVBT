@@ -96,6 +96,19 @@ struct RealDataTests {
         #expect(live.count == 8)
         #expect(worstDelay(samples, .overheadPress) < 3.5)
         for r in reps { #expect((0.15...0.7).contains(r.concentricDisplacement), "ROM \(r.concentricDisplacement)") }
+        // Cutting at the bottom instead of ~0.2 s into the next press keeps later reps full
+        // length (0.20–0.36 m when the cut was late).
+        for r in reps.dropFirst() { #expect(r.concentricDisplacement >= 0.35, "rep \(r.index) ROM \(r.concentricDisplacement)") }
+    }
+
+    // A friend's near-max 180 lb press: 5 reps, slow grinders at the end, then a failed 6th.
+    // The late cut made each rep read shorter than the last (0.67 → 0.23 m) and lost rep 5.
+    @Test func overheadPressGrindersKeepTheirLength() throws {
+        let samples = try load("real-ohp-180x5-grind")
+        let (reps, live) = run(samples, .overheadPress)
+        #expect(reps.count == 5, "late cut: 4")
+        #expect(live.count == 5)
+        for r in reps.prefix(4) { #expect(r.concentricDisplacement >= 0.35, "rep \(r.index) ROM \(r.concentricDisplacement)") }
     }
 
     @Test func latPulldownBackToBack() throws {
