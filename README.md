@@ -134,8 +134,9 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 - **End Set** saves date, weight, reps, per-rep MCV / peak / duration, best MCV and velocity
   loss (last rep vs best).
 - **History** (swipe down): sets grouped by day; tap a set for per-rep numbers.
-  **225 Tracker** lists every bench set at exactly 225 lb with reps, best MCV and first-rep
-  MCV, plus the change in first-rep MCV vs the previous 225 set and a chart. (On the phone,
+  **Weight Tracker** lists every bench set at one weight (the one you've done most, or any
+  you pick) with reps, best MCV and first-rep MCV, plus the change in first-rep MCV vs the
+  previous set at that weight and a chart. (On the phone,
   Trends ▸ **Weight tracker** does the same for any lift and any weight you pick.) Faster first reps at the same weight =
   progress even when reps plateau. Sets logged by hand (History ▸ +) count toward rep PRs too,
   so you can add lifts from before you installed the app.

@@ -2,11 +2,29 @@ import Charts
 import SwiftData
 import SwiftUI
 
-/// Plateau check: every 225 set — reps, best MCV, first-rep MCV. If first-rep MCV at 225
-/// is trending up, you're getting stronger even when reps don't move.
+/// Plateau check at one bench weight: reps, best MCV, first-rep MCV. If first-rep MCV at the
+/// same weight is trending up, you're getting stronger even when reps don't move.
+///
+/// Why not a fixed 225: it only helped people whose working weight is 225. It now defaults to
+/// the bench weight you've done most often (heaviest on a tie), and you can pick another.
 struct Tracker225View: View {
-    @Query(filter: #Predicate<BenchSet> { $0.weightLb == 225 && $0.exerciseRaw == "bench" }, sort: \BenchSet.date)
-    private var sets: [BenchSet]
+    @Query(filter: #Predicate<BenchSet> { $0.exerciseRaw == "bench" }, sort: \BenchSet.date)
+    private var benchSets: [BenchSet]
+    @AppStorage("tracker.weightLb") private var picked: Double = 0
+
+    /// Bench weights with how many sets each, most-used first.
+    private var loads: [(weight: Double, count: Int)] {
+        Dictionary(grouping: benchSets, by: \.weightLb)
+            .map { (weight: $0.key, count: $0.value.count) }
+            .sorted { ($0.count, $0.weight) > ($1.count, $1.weight) }
+    }
+
+    private var load: Double {
+        if picked > 0, loads.contains(where: { $0.weight == picked }) { return picked }
+        return loads.first?.weight ?? 225
+    }
+
+    private var sets: [BenchSet] { benchSets.filter { $0.weightLb == load } }
 
     private var repPR: Int { sets.map(\.reps).max() ?? 0 }
 
@@ -33,7 +51,14 @@ struct Tracker225View: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Rep PR", value: repPR > 0 ? "225 × \(repPR)" : "—")
+                if loads.count > 1 {
+                    Picker("Weight", selection: Binding(get: { load }, set: { picked = $0 })) {
+                        ForEach(loads, id: \.weight) { l in
+                            Text("\(Self.lb(l.weight)) lb · \(l.count)").tag(l.weight)
+                        }
+                    }
+                }
+                LabeledContent("Rep PR", value: repPR > 0 ? "\(Self.lb(load)) × \(repPR)" : "—")
                 if let last = sets.last {
                     LabeledContent("Last", value: last.loadLabel)
                 }
@@ -80,10 +105,14 @@ struct Tracker225View: View {
                 }
             }
         }
-        .navigationTitle("225 Tracker")
+        .navigationTitle("\(Self.lb(load)) Tracker")
     }
 
-    /// First-rep MCV change vs. the previous 225 set that had velocity data.
+    private static func lb(_ w: Double) -> String {
+        w.rounded() == w ? String(Int(w)) : String(format: "%.1f", w)
+    }
+
+    /// First-rep MCV change vs. the previous set at this weight that had velocity data.
     private func delta(at index: Int) -> Double? {
         guard let current = sets[index].firstRepMCV else { return nil }
         let previous = sets[..<index].last { $0.firstRepMCV != nil }?.firstRepMCV

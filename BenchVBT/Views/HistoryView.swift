@@ -24,7 +24,7 @@ struct HistoryView: View {
             NavigationLink {
                 Tracker225View()
             } label: {
-                Label("225 Tracker", systemImage: "chart.line.uptrend.xyaxis")
+                Label("Weight Tracker", systemImage: "chart.line.uptrend.xyaxis")
             }
 
             ForEach(groups) { group in
