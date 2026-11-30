@@ -26,21 +26,23 @@ struct BenchVBTApp: App {
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
     @State private var session = SetSession.shared
     private let container: ModelContainer
+    private let storeError: String?
 
     init() {
-        do {
-            container = try ModelContainer(for: BenchSet.self)
-        } catch {
-            fatalError("SwiftData store failed to open: \(error)")
-        }
+        (container, storeError) = DataStore.open(BenchSet.self)
+        guard storeError == nil else { return }
         SetSession.shared.attach(container)
         WatchSync.shared.activate(container: container)
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(session)
+            if let storeError {
+                StoreErrorView(detail: storeError)
+            } else {
+                RootView()
+                    .environment(session)
+            }
         }
         .modelContainer(container)
     }

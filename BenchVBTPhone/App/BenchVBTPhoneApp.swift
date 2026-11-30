@@ -4,22 +4,24 @@ import SwiftUI
 @main
 struct BenchVBTPhoneApp: App {
     private let container: ModelContainer
+    private let storeError: String?
 
     init() {
-        do {
-            container = try ModelContainer(for: BenchSet.self, BodyWeightEntry.self)
-        } catch {
-            fatalError("SwiftData store failed to open: \(error)")
-        }
+        (container, storeError) = DataStore.open(BenchSet.self, BodyWeightEntry.self)
+        guard storeError == nil else { return }
         DemoData.loadIfRequested(into: container.mainContext)
         PhoneSync.shared.activate(container: container)
     }
 
     var body: some Scene {
         WindowGroup {
-            RootTabView()
-                .environment(PhoneSync.shared)
-                .tint(Theme.accent)
+            if let storeError {
+                StoreErrorView(detail: storeError)
+            } else {
+                RootTabView()
+                    .environment(PhoneSync.shared)
+                    .tint(Theme.accent)
+            }
         }
         .modelContainer(container)
     }
