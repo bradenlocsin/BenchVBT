@@ -124,6 +124,7 @@ final class WatchSync: NSObject {
         if let data = info[SyncProtocol.deletedKey] as? Data,
            let ids = SyncProtocol.decode([UUID].self, from: data) {
             container?.mainContext.deleteSets(withIDs: ids)
+            SetSession.shared.setsDeleted(ids)
         }
         if let data = info[SyncProtocol.setsKey] as? Data,
            let records = SyncProtocol.decode([SetRecord].self, from: data) {

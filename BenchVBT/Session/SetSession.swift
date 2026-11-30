@@ -28,7 +28,13 @@ final class SetSession {
     private(set) var statusMessage: String?
     private(set) var lastDebugDump: URL?
     /// The set just saved, so the setup screen can offer "last rep spotted" while re-racking.
-    private(set) var lastSaved: BenchSet?
+    /// Nil once that set has been deleted (here or from the phone): touching a deleted
+    /// SwiftData model crashes.
+    var lastSaved: BenchSet? {
+        guard let set = savedSet, !set.isDeleted, set.modelContext != nil else { return nil }
+        return set
+    }
+    private var savedSet: BenchSet?
     private(set) var lastSavedAt: Date?
 
     private var repMCVs: [Double] = []
@@ -38,11 +44,24 @@ final class SetSession {
     private var setID = UUID()
     private var setStart = Date()
     private var recordDebug = false
+    /// Reps from the current pipeline already counted on screen; End Set adds the rest from
+    /// the pipeline's authoritative list (callbacks still in flight, frames flushed at stop).
+    private var handledFromPipeline = 0
+    /// Used to save the set when nobody tapped End Set (workout ended outside the app).
+    private var container: ModelContainer?
+
+    init() {
+        workout.onEndedExternally = { [weak self] in self?.workoutEndedExternally() }
+    }
+
+    func attach(_ container: ModelContainer) {
+        self.container = container
+    }
 
     func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool) async {
         guard phase == .idle else { return }
         phase = .starting
-        lastSaved = nil
+        savedSet = nil
         self.exercise = exercise
         self.weightLb = weightLb
         self.thresholdPercent = thresholdPercent
@@ -54,6 +73,7 @@ final class SetSession {
         tracker = SetVelocityTracker(thresholdPercent: thresholdPercent)
         setID = UUID()
         setStart = Date()
+        let attempt = setID
 
         do {
             try await workout.requestAuthorization()
@@ -61,6 +81,9 @@ final class SetSession {
         } catch {
             statusMessage = "Workout failed: \(error.localizedDescription)"
         }
+        // End Set (from the phone) can land while HealthKit is still starting. That set is
+        // over; don't bring it back as a ghost set nobody can see ending.
+        guard phase == .starting, setID == attempt else { return }
 
         let useBatched = workout.isRunning && BatchedMotionStreamer.isAvailable
         startStreaming(useBatched ? BatchedMotionStreamer() : LegacyMotionStreamer())
@@ -133,6 +156,7 @@ final class SetSession {
         self.pipeline = pipeline
         self.streamer = streamer
         sourceLabel = streamer.kind.rawValue
+        handledFromPipeline = 0
 
         let id = setID
         let kind = streamer.kind
@@ -163,6 +187,7 @@ final class SetSession {
 
     private func handle(_ reps: [RepResult], setID id: UUID, haptics: Bool) {
         guard id == setID else { return }
+        handledFromPipeline += reps.count
         for rep in reps {
             let fb = tracker.add(mcv: rep.meanConcentricVelocity)
             repCount = fb.repCount
@@ -205,10 +230,11 @@ final class SetSession {
         streamer = nil
         let finished = pipeline?.finish()
         pipeline = nil
-        // Count the reps only End Set flushed out before dropping callbacks for this set, so
-        // the watch screen and the phone's live card see them too.
-        if let finished {
-            handle(finished.flushed, setID: setID, haptics: false)
+        // Count the reps the screen hasn't shown yet (flushed by End Set, or still queued for
+        // the main actor) before dropping callbacks for this set, so the watch screen and the
+        // phone's live card match what gets saved.
+        if let finished, finished.allReps.count > handledFromPipeline {
+            handle(Array(finished.allReps.dropFirst(handledFromPipeline)), setID: setID, haptics: false)
         }
         setID = UUID() // ignore any rep callbacks still in flight
         let reps = finished?.allReps ?? []
@@ -225,7 +251,7 @@ final class SetSession {
             context.insert(set)
             try? context.save()
             WatchSync.shared.send([set])
-            lastSaved = set
+            savedSet = set
             lastSavedAt = .now
         }
         if let recorder = finished?.recorder {
@@ -238,14 +264,32 @@ final class SetSession {
 
     /// Marks (or clears) the last `count` reps of the just-saved set as spotted.
     func markLastSetSpotted(_ count: Int, context: ModelContext) {
-        guard let set = lastSaved else { return }
+        guard let set = lastSaved else { savedSet = nil; return }
         set.setSpotted(count)
         try? context.save()
         WatchSync.shared.send([set])
         WKInterfaceDevice.current().play(.click)
     }
 
+    /// Sets were deleted (on the watch or from the phone): forget the one the spotted button
+    /// points at if it's among them.
+    func setsDeleted(_ ids: [UUID]) {
+        guard let set = savedSet else { return }
+        if set.isDeleted || set.modelContext == nil || ids.contains(set.uuid) { savedSet = nil }
+    }
+
     func endWorkout() async {
         await workout.end()
+    }
+
+    /// The workout was ended outside the app (Control Center, another workout app) or
+    /// HealthKit failed it. Save the set in progress instead of leaving it running with
+    /// its sensors cut off.
+    private func workoutEndedExternally() {
+        guard phase != .idle else { return }
+        guard let context = container?.mainContext else { return }
+        let before = lastSavedAt
+        endSet(context: context)
+        statusMessage = lastSavedAt != before ? "Workout ended — set saved" : "Workout ended"
     }
 }

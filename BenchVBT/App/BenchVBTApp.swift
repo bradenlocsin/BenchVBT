@@ -11,6 +11,14 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
             await SetSession.shared.startFromPhone()
         }
     }
+
+    /// watchOS relaunched the app (after a crash or being killed) with its workout still
+    /// active. Without this the session is orphaned: never ended, never saved to Health.
+    func handleActiveWorkoutRecovery() {
+        Task { @MainActor in
+            await SetSession.shared.workout.recover()
+        }
+    }
 }
 
 @main
@@ -25,6 +33,7 @@ struct BenchVBTApp: App {
         } catch {
             fatalError("SwiftData store failed to open: \(error)")
         }
+        SetSession.shared.attach(container)
         WatchSync.shared.activate(container: container)
     }
 

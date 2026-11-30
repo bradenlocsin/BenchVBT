@@ -122,9 +122,25 @@ final class LegacyMotionStreamer: MotionStreamer {
                 buffer.removeAll(keepingCapacity: true)
             }
         }
+        flushRemainder = {
+            guard !buffer.isEmpty else { return }
+            onMotion(buffer)
+            buffer.removeAll()
+        }
     }
+
+    /// Delivers the last partial batch (up to 9 frames, ~90 ms) on the stream's queue.
+    private var flushRemainder: (() -> Void)?
 
     func stop() {
         manager.stopDeviceMotionUpdates()
+        // Hand over the frames still buffered so the final lockout isn't cut short. Runs after
+        // any handler calls already queued; `onMotion` never waits on the main thread, so
+        // blocking here for it is brief and can't deadlock.
+        if let flush = flushRemainder {
+            flushRemainder = nil
+            queue.addOperation(flush)
+            queue.waitUntilAllOperationsAreFinished()
+        }
     }
 }

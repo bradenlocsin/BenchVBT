@@ -38,9 +38,11 @@ struct HistoryView: View {
                     }
                     .onDelete { offsets in
                         let doomed = offsets.map { group.sets[$0] }
-                        WatchSync.shared.sendDeletion(doomed.map(\.uuid))
+                        let ids = doomed.map(\.uuid)
+                        WatchSync.shared.sendDeletion(ids)
                         doomed.forEach(context.delete)
                         try? context.save()
+                        SetSession.shared.setsDeleted(ids)
                     }
                 }
             }
