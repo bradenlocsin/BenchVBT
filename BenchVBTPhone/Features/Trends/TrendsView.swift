@@ -17,11 +17,8 @@ struct TrendsView: View {
     /// Trends are per lift: a squat and a bench don't share a load–velocity profile.
     private var sets: [BenchSet] { allSets.filter { $0.exerciseRaw == exercise.rawValue } }
     /// The bench MVT is user-tunable in Settings; other lifts use literature defaults.
-    private var mvt: Double { exercise == .benchPress ? benchMVT : exercise.defaultMVT }
+    private var estimator: StrengthEstimator { Analytics.estimator(exercise, benchMVT: benchMVT) }
     @AppStorage("trends.range") private var range: TrendsRange = .twelveWeeks
-
-    /// Window the current load–velocity profile is fitted on.
-    private static let profileDays = 42
 
     var body: some View {
         NavigationStack {
@@ -62,11 +59,13 @@ struct TrendsView: View {
         let cutoff = range.cutoff()
         return VStack(spacing: Theme.sectionSpacing) {
             VStack(spacing: 12) {
-                TrendsStrengthHeroCard(model: strength, epleyBest: Analytics.bestEstimatedOneRepMax(sets), mvt: mvt)
-                if let profile = strength.profile, strength.estimate != nil {
-                    TrendsProfileChartCard(profile: profile, points: strength.points, mvt: mvt)
+                TrendsStrengthHeroCard(model: strength)
+                if let profile = strength.breakdown.fittedProfile {
+                    TrendsProfileChartCard(profile: profile, points: strength.points, mvt: estimator.mvt)
                         .id("profile")
                 }
+                TrendsProjectionCard(projection: strength.projection, exercise: exercise)
+                    .id("projection")
             }
 
             VStack(spacing: 12) {
@@ -94,33 +93,36 @@ struct TrendsView: View {
 
     private var strengthModel: TrendsStrengthModel {
         let now = Date.now
-        let velocitySets = sets.filter { !$0.isManualEntry && $0.bestMCV != nil }
+        let records = sets.map(\.record)
+        let est = estimator
 
-        var window: Int? = Self.profileDays
-        var profile = Analytics.profile(sets, days: window, now: now)
-        if profile?.trendsEstimate(mvt: mvt) == nil {
-            // Nothing recent enough: fall back to all history.
-            window = nil
-            profile = Analytics.profile(sets, days: nil, now: now)
+        // Current estimate from the last two weeks; if you haven't done this lift lately, the
+        // estimate as of your last session.
+        var asOf = now
+        var breakdown = est.breakdown(history: records, asOf: now)
+        if breakdown.estimate == nil, let last = records.map(\.date).max() {
+            asOf = last
+            breakdown = est.breakdown(history: records, asOf: last)
         }
-        let cutoff = window.flatMap { Calendar.current.date(byAdding: .day, value: -$0, to: now) }
-        let points = velocitySets
-            .filter { s in cutoff.map { s.date >= $0 } ?? true }
+        let isCurrent = asOf == now
+
+        // Same estimate four weeks earlier.
+        var previous: E1RMEstimate?
+        if isCurrent, let then = Calendar.current.date(byAdding: .day, value: -28, to: now) {
+            previous = est.estimate(history: records, asOf: then)
+        }
+
+        let windowStart = asOf.addingTimeInterval(-Double(StrengthEstimator.profileDays) * 86_400)
+        let points = sets
+            .filter { !$0.isManualEntry && $0.date >= windowStart && $0.date <= asOf }
             .compactMap { s in s.bestMCV.map { TrendsLVPoint(id: s.uuid, weight: s.weightLb, mcv: $0) } }
 
-        // Same window, four weeks earlier.
-        var previous: Double?
-        if let window, let then = Calendar.current.date(byAdding: .day, value: -28, to: now) {
-            let earlier = sets.filter { $0.date <= then }
-            previous = Analytics.profile(earlier, days: window, now: then)?.trendsEstimate(mvt: mvt)
-        }
-
-        return TrendsStrengthModel(profile: profile,
-                                   estimate: profile?.trendsEstimate(mvt: mvt),
-                                   previousEstimate: previous,
-                                   windowDays: window,
+        return TrendsStrengthModel(exercise: exercise,
+                                   breakdown: breakdown,
+                                   asOf: isCurrent ? nil : asOf,
+                                   previous: previous,
                                    points: points,
-                                   distinctVelocityLoads: Set(velocitySets.map(\.weightLb)).count)
+                                   projection: PRProjection.project(est.dailyEstimates(records), now: now))
     }
 }
 
@@ -168,21 +170,21 @@ struct TrendsLVPoint: Identifiable {
 }
 
 struct TrendsStrengthModel {
-    let profile: LoadVelocityProfile?
-    let estimate: Double?
-    let previousEstimate: Double?
-    /// nil = all history.
-    let windowDays: Int?
+    let exercise: Exercise
+    let breakdown: StrengthEstimator.Breakdown
+    /// nil = current (last two weeks); otherwise the date of the last session it's based on.
+    let asOf: Date?
+    let previous: E1RMEstimate?
+    /// Velocity sets in the profile window.
     let points: [TrendsLVPoint]
-    let distinctVelocityLoads: Int
-}
+    let projection: PRProjection.Result
 
-extension LoadVelocityProfile {
-    /// e1RM at the MVT, or nil if the fit extrapolates to something implausible.
-    func trendsEstimate(mvt: Double) -> Double? {
-        let e = estimatedOneRepMax(mvt: mvt)
-        guard e.isFinite, e > 0, e >= weightRange.upperBound * 0.9, e <= weightRange.upperBound * 2.5 else { return nil }
-        return e
+    var estimate: E1RMEstimate? { breakdown.estimate }
+
+    /// Change vs four weeks ago, only when both are real estimates (not floors).
+    var delta: Double? {
+        guard let now = estimate, let then = previous, !now.isLowerBound, !then.isLowerBound else { return nil }
+        return now.value - then.value
     }
 }
 

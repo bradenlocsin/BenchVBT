@@ -124,11 +124,13 @@ struct BodyWeightView: View {
 
     private func strengthRatio(bodyweight: Double) -> BodyStrengthCard.Ratio? {
         guard bodyweight > 0 else { return nil }
-        if let p = Analytics.profile(sets.filter { $0.exercise == .benchPress }), case let e = p.estimatedOneRepMax(mvt: mvt), e.isFinite, e > 0, e < 1000 {
-            return .init(oneRepMax: e, bodyweight: bodyweight, source: "load–velocity profile")
-        }
-        if let e = Analytics.bestEstimatedOneRepMax(sets) {
-            return .init(oneRepMax: e, bodyweight: bodyweight, source: "best set (Epley)")
+        let bench = sets.filter { $0.exercise == .benchPress }.map(\.record)
+        guard let last = bench.map(\.date).max() else { return nil }
+        // Current estimate, or the one from your last two weeks of bench if you haven't benched lately.
+        let est = Analytics.estimator(.benchPress, benchMVT: mvt)
+        if let e = est.estimate(history: bench, asOf: .now) ?? est.estimate(history: bench, asOf: last), e.value > 0 {
+            return .init(oneRepMax: e.value, bodyweight: bodyweight,
+                         source: e.isLowerBound ? "bench estimate (a floor)" : "bench estimate")
         }
         return nil
     }

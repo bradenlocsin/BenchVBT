@@ -6,6 +6,8 @@ import VBTCore
 /// The most recent session: best rep velocity, zone, top set and totals.
 struct DashboardHeroCard: View {
     let session: WorkoutDay
+    /// Best estimated 1RM for the top set's lift, from this session.
+    var estimate: E1RMEstimate? = nil
 
     private var isToday: Bool { Calendar.current.isDateInToday(session.day) }
 
@@ -69,8 +71,9 @@ struct DashboardHeroCard: View {
                             Text(SetFormat.load(top))
                                 .font(.system(.title2, design: .rounded, weight: .bold))
                                 .monospacedDigit()
-                            if let e1rm = session.bestEstimatedOneRepMax {
-                                Text("e1RM \(Fmt.weight(e1rm.rounded())) lb")
+                            if let estimate {
+                                Text(estimate.isLowerBound ? "Est. 1RM \(E1RMFormat.value(estimate)) lb"
+                                                           : "Est. 1RM \(E1RMFormat.range(estimate)) lb")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()

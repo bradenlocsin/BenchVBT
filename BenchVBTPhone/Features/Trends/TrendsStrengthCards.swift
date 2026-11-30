@@ -4,21 +4,25 @@ import VBTCore
 
 // MARK: - Hero
 
-/// Estimated 1RM from the load–velocity profile, with change vs. four weeks ago.
+/// Best estimated 1RM (reps + last-rep speed, blended with the load–velocity profile when it can
+/// be trusted), with its range and change vs. four weeks ago.
 struct TrendsStrengthHeroCard: View {
     let model: TrendsStrengthModel
-    let epleyBest: Double?
-    let mvt: Double
+
+    private var exercise: Exercise { model.exercise }
 
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
+                HStack(spacing: 6) {
                     Text("ESTIMATED 1RM")
                         .font(.eyebrow)
                         .foregroundStyle(.secondary)
+                    if !exercise.hasPublishedMVT {
+                        Pill(text: "Beta", color: Theme.warning)
+                    }
                     Spacer()
-                    if let delta {
+                    if let delta = model.delta {
                         Pill(text: "\(TrendsFormat.signedInt(delta)) lb vs 4 wks ago",
                              color: deltaColor(delta),
                              systemImage: delta >= 0.5 ? "arrow.up.right" : delta <= -0.5 ? "arrow.down.right" : "equal")
@@ -34,20 +38,15 @@ struct TrendsStrengthHeroCard: View {
         }
     }
 
-    private var delta: Double? {
-        guard let now = model.estimate, let then = model.previousEstimate else { return nil }
-        return now - then
-    }
-
     private func deltaColor(_ d: Double) -> Color {
         d >= 0.5 ? Theme.accent : d <= -0.5 ? Theme.danger : .secondary
     }
 
-    private func estimateBody(_ estimate: Double) -> some View {
+    private func estimateBody(_ estimate: E1RMEstimate) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(Fmt.weight(estimate.rounded()))
+                    Text(E1RMFormat.value(estimate))
                         .font(.heroNumber)
                         .foregroundStyle(Theme.accentGradient)
                         .monospacedDigit()
@@ -56,7 +55,12 @@ struct TrendsStrengthHeroCard: View {
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
-                Text(caption)
+                if !estimate.isLowerBound {
+                    Text("Likely \(E1RMFormat.range(estimate)) lb")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                Text(caption(estimate))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -65,28 +69,51 @@ struct TrendsStrengthHeroCard: View {
             Divider()
 
             HStack(alignment: .top, spacing: 12) {
-                StatTile(title: "Epley best",
-                         value: epleyBest.map { Fmt.weight($0.rounded()) } ?? "—",
+                StatTile(title: "Reps + speed",
+                         value: model.breakdown.reps.map(E1RMFormat.value) ?? "—",
                          unit: "lb",
-                         caption: "from weight × reps")
-                StatTile(title: "Profile fit",
-                         value: model.profile.map { String(format: "%.2f", $0.r2) } ?? "—",
-                         unit: "r²",
-                         caption: fitCaption,
-                         tint: (model.profile?.r2 ?? 1) < 0.6 ? Theme.warning : .primary)
+                         caption: failureCaption)
+                StatTile(title: "Load–velocity",
+                         value: model.breakdown.profile.map(E1RMFormat.value) ?? "—",
+                         unit: model.breakdown.profile == nil ? nil : "lb",
+                         caption: profileCaption,
+                         tint: model.breakdown.profile == nil ? .secondary : .primary)
             }
+
+            Text(footnote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var caption: String {
-        let window = model.windowDays.map { "last \($0 / 7) weeks" } ?? "all your sets"
-        return "From your load–velocity profile at \(Fmt.mcv(mvt)) m/s · \(window)"
+    private func caption(_ e: E1RMEstimate) -> String {
+        let when = model.asOf.map { "as of \(Fmt.shortDay($0))" } ?? "last 2 weeks"
+        return "\(E1RMFormat.basis(e)) · \(when)"
     }
 
-    private var fitCaption: String {
-        guard let p = model.profile else { return "" }
-        if p.r2 < 0.6 { return "Noisy — add more weights" }
-        return "\(p.pointCount) velocity sets"
+    private var failureCaption: String {
+        let f = model.breakdown.failure
+        return f.isPersonal ? "Your failure speed \(Fmt.mcv(f.velocity))" : "Default \(Fmt.mcv(f.velocity)) m/s"
+    }
+
+    private var profileCaption: String {
+        if !exercise.hasPublishedMVT { return "Not used for \(exercise.shortName.lowercased())s" }
+        if let p = model.breakdown.fittedProfile { return "r² \(String(format: "%.2f", p.r2)) · \(p.pointCount) sets" }
+        return "Need a heavier set"
+    }
+
+    private var footnote: String {
+        let f = model.breakdown.failure
+        var text = "An estimate, not a tested max."
+        if !f.isPersonal {
+            let left = FailureVelocity.setsNeeded - f.grinderSets
+            text += " After \(left) more set\(left == 1 ? "" : "s") near failure it learns your own failure speed."
+        }
+        if exercise.hasPublishedMVT && model.breakdown.profile == nil {
+            text += " The load–velocity profile joins in once the last 2 weeks include a set at 75%+ of your max and a load at least 25% lighter."
+        }
+        return text
     }
 
     private var notEnoughData: some View {
@@ -97,17 +124,12 @@ struct TrendsStrengthHeroCard: View {
                 .frame(width: 44, height: 44)
                 .background(Theme.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 6) {
-                Text("Not enough velocity data yet")
+                Text("Not enough data yet")
                     .font(.headline)
-                Text("BenchVBT estimates your 1RM from how bar speed falls as weight rises. Log velocity sets at two or more different weights — a light, medium and heavy set is ideal.")
+                Text("BenchVBT estimates your 1RM from your reps and how slow your last reps get. Sets that end near failure give the best estimate.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let epleyBest {
-                    Text("Best Epley estimate so far: **\(Fmt.weight(epleyBest.rounded())) lb**")
-                        .font(.subheadline)
-                        .padding(.top, 2)
-                }
             }
         }
     }

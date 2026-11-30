@@ -25,13 +25,17 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     public var thresholdPercent: Double?
     /// Logged by hand (no velocity data).
     public var isManualEntry: Bool
+    /// The lifter said the last clean rep was all they had (true failure / tested max). Teaches
+    /// the 1RM estimator your own near-failure speed.
+    public var lastRepWasMax: Bool
 
     public init(id: UUID = UUID(), date: Date, weightLb: Double, reps: Int,
                 repMCVs: [Double] = [], repPeakVelocities: [Double] = [], repDurations: [Double] = [],
                 bestMCV: Double? = nil, velocityLossPercent: Double? = nil,
                 thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
-                exercise: Exercise = .benchPress) {
+                exercise: Exercise = .benchPress, lastRepWasMax: Bool = false) {
         self.id = id
+        self.lastRepWasMax = lastRepWasMax
         self.exercise = exercise
         self.spottedReps = spottedReps
         self.date = date
@@ -48,10 +52,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
-        case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
+        case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry, lastRepWasMax
     }
 
-    /// Tolerates records from older builds (no `spottedReps`).
+    /// Tolerates records from older builds (no `spottedReps`, `lastRepWasMax`).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -67,6 +71,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         velocityLossPercent = try c.decodeIfPresent(Double.self, forKey: .velocityLossPercent)
         thresholdPercent = try c.decodeIfPresent(Double.self, forKey: .thresholdPercent)
         isManualEntry = try c.decodeIfPresent(Bool.self, forKey: .isManualEntry) ?? false
+        lastRepWasMax = try c.decodeIfPresent(Bool.self, forKey: .lastRepWasMax) ?? false
     }
 
     /// Clean + spotted reps — every rep the bar went up.

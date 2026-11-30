@@ -1,11 +1,13 @@
 import SwiftData
 import SwiftUI
+import VBTCore
 
 /// Landing screen: the latest session at a glance.
 struct DashboardView: View {
     @Query(sort: \BenchSet.date, order: .reverse) private var sets: [BenchSet]
     @Environment(PhoneSync.self) private var sync
     @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
+    @AppStorage(PhoneSettingsKeys.mvt) private var benchMVT: Double = OneRepMax.benchMVT
 
     @State private var path: [BenchSet] = []
     @State private var handledLaunchArgs = false
@@ -16,7 +18,8 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                     DashboardStartCard()
                     if let session = Analytics.days(sets).first {
-                        DashboardHeroCard(session: session)
+                        DashboardHeroCard(session: session,
+                                          estimate: Analytics.sessionEstimate(session, among: sets, benchMVT: benchMVT)?.estimate)
                         if let latest = session.sets.last(where: { !$0.repMCVs.isEmpty }) ?? latestVelocitySet {
                             NavigationLink(value: latest) {
                                 DashboardLatestSetCard(set: latest, threshold: threshold)
