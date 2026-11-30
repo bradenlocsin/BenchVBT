@@ -19,8 +19,10 @@ struct TrendsProjectionCard: View {
 
     @ViewBuilder private var content: some View {
         switch projection {
-        case let .notEnoughData(sessions, days):
-            message("Projections start after 4 weeks and \(PRProjection.minSessions) sessions of \(exercise.shortName.lowercased()), with one in the last 4 weeks. So far: \(sessions) session\(sessions == 1 ? "" : "s") over \(days / 7) week\(days / 7 == 1 ? "" : "s").")
+        case let .notEnoughData(sessions, weeks):
+            message("Projections start after \(PRProjection.minSessions) sessions of \(exercise.shortName.lowercased()) in at least \(PRProjection.minWeeks) different weeks, \(PRProjection.minRecentWeeks) of them in the last 4 weeks. So far: \(sessions) session\(sessions == 1 ? "" : "s") in \(weeks) week\(weeks == 1 ? "" : "s").")
+        case let .tooOld(daysSinceLast):
+            message("Your last \(exercise.shortName.lowercased()) session was \(daysSinceLast) days ago, too long to say where you are now. Log a session to see a projection again.")
         case let .flat(current, change, sessions):
             VStack(alignment: .leading, spacing: 6) {
                 Text(change <= -1 ? "Trending down" : "Holding steady")
@@ -29,7 +31,7 @@ struct TrendsProjectionCard: View {
             }
         case let .rising(current, targets, sessions):
             VStack(alignment: .leading, spacing: 0) {
-                row(label: "Now", detail: "Fitted trend", value: Fmt.weight(current.rounded()), range: nil)
+                row(label: "Now", detail: "Trend at last session", value: Fmt.weight(current.rounded()), range: nil)
                 ForEach(targets, id: \.weeksAhead) { t in
                     Divider()
                     row(label: "In \(t.weeksAhead) weeks", detail: Fmt.shortDay(t.date),

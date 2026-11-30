@@ -146,12 +146,55 @@ struct StrengthEstimateTests {
         let spotted = set(235, [0.30, 0.20, 0.08], spotted: 1) // last clean 0.20
         let learned = FailureVelocity.learn(from: [g1, g2, easy, g3, spotted], fallback: 0.17)
         #expect(learned.isPersonal)
+        // Inferred from slowdown and a spotter, not marked "all I had": no narrower range.
+        #expect(!learned.isConfirmed)
         #expect(learned.grinderSets == 4)
         // Slowest three last reps: 0.12, 0.15, 0.18 → median 0.15.
         #expect(abs(learned.velocity - 0.15) < 1e-9)
         // "Last rep was all I had" counts even without a big slowdown.
         #expect(FailureVelocity.isGrinder(set(315, [0.16], allIHad: true)))
         #expect(!FailureVelocity.isGrinder(easy))
+    }
+
+    @Test func setsStoppedAtAThirtyPercentTargetDoNotTeachFailureSpeed() {
+        // 30–45% velocity loss: sets ended on target with reps left, last reps ~0.33 m/s.
+        let target = [
+            set(185, [0.50, 0.46, 0.41, 0.35]),       // 30%
+            set(185, [0.49, 0.45, 0.40, 0.33]),       // 33%
+            set(195, [0.47, 0.42, 0.36, 0.30]),       // 36%
+            set(195, [0.48, 0.42, 0.35, 0.27]),       // 44%
+        ]
+        #expect(target.allSatisfy { !FailureVelocity.isGrinder($0) })
+        let f = FailureVelocity.learn(from: target, fallback: 0.17)
+        #expect(f == FailureVelocity(velocity: 0.17, grinderSets: 0, isPersonal: false))
+    }
+
+    @Test func threeAllIHadSetsTeachAConfirmedFailureSpeed() throws {
+        let maxed = [
+            set(255, [0.34, 0.28, 0.22], allIHad: true),
+            set(260, [0.30, 0.20], allIHad: true),
+            set(265, [0.24], allIHad: true),
+        ]
+        // A slowdown-only grinder slower than all of them is ignored once 3 are confirmed.
+        let inferred = set(225, [0.40, 0.30, 0.20, 0.10])
+        let f = FailureVelocity.learn(from: maxed + [inferred], fallback: 0.17)
+        #expect(f.isPersonal && f.isConfirmed)
+        #expect(f.grinderSets == 4)
+        // Last reps 0.20, 0.22, 0.24 → median 0.22.
+        #expect(abs(f.velocity - 0.22) < 1e-9)
+        // Confirmed failure speed narrows the reps-based range.
+        let s = set(245, [0.36, 0.32, 0.28])
+        let est = StrengthEstimator(exercise: .benchPress)
+        let narrow = try #require(est.repsEstimate(for: s, failure: f)).estimate
+        let wide = try #require(est.repsEstimate(for: s, failure: FailureVelocity(velocity: 0.22, grinderSets: 4, isPersonal: true))).estimate
+        #expect(narrow.relativeError < wide.relativeError)
+    }
+
+    @Test func implausiblyFastLearnedFailureSpeedFallsBack() {
+        // Three "all I had" sets ending at 0.30+ m/s on bench: more than 1.5 × 0.17, a misread.
+        let sets = [0.30, 0.32, 0.34].map { set(225, [$0 + 0.1, $0], allIHad: true) }
+        let f = FailureVelocity.learn(from: sets, fallback: 0.17)
+        #expect(!f.isPersonal && f.velocity == 0.17 && f.grinderSets == 3)
     }
 
     @Test func lastRepWasMaxMeansNoRepsInReserve() throws {
@@ -228,12 +271,49 @@ struct PRProjectionTests {
 
     @Test func needsFourWeeksAndSixSessions() {
         let fiveSessions = series(days: [0, 7, 14, 21, 35]) { 200 + $0 }
-        #expect(PRProjection.project(fiveSessions, now: at(36)) == .notEnoughData(sessions: 5, days: 35))
+        #expect(PRProjection.project(fiveSessions, now: at(36)) == .notEnoughData(sessions: 5, weeks: 5))
         let threeWeeks = series(days: [0, 3, 7, 10, 14, 17, 21]) { 200 + $0 }
         if case .notEnoughData = PRProjection.project(threeWeeks, now: at(22)) {} else { Issue.record("expected not enough data") }
         // Stale: last session two months ago.
         let old = series(days: [0, 5, 10, 15, 20, 30]) { 200 + $0 }
-        if case .notEnoughData = PRProjection.project(old, now: at(90)) {} else { Issue.record("expected stale") }
+        #expect(PRProjection.project(old, now: at(90)) == .tooOld(daysSinceLast: 60))
+    }
+
+    // Review repros: a cluster of sessions in one week plus one later session used to fit a
+    // trend and extrapolate "now" past every data point.
+
+    @Test func clusteredThenOldSessionsAreTooOldNotRising() {
+        let pts = series(days: [0, 1, 2, 3, 4, 30]) { [0: 180, 1: 182, 2: 181, 3: 183, 4: 184, 30: 182][Int($0)]! }
+        // Was "rising", Now ≈ 191 (above every session).
+        #expect(PRProjection.project(pts, now: at(58)) == .tooOld(daysSinceLast: 28))
+        // Even right after the last session, one busy week and one later day are two weeks of
+        // evidence, not a trend.
+        #expect(PRProjection.project(pts, now: at(31)) == .notEnoughData(sessions: 6, weeks: 2))
+    }
+
+    @Test func flatNoiseInOneWeekIsNotATrend() {
+        let pts = series(days: [0, 1, 2, 3, 4, 30]) { [0: 200, 1: 195, 2: 207, 3: 199, 4: 209, 30: 200][Int($0)]! }
+        // Was "rising", current 204.4.
+        #expect(PRProjection.project(pts, now: at(31)) == .notEnoughData(sessions: 6, weeks: 2))
+        // With weekly sessions after the burst it's flat, and "now" stays within recent weeks.
+        let more = pts + series(days: [9, 16, 23]) { _ in 200 }
+        guard case let .flat(current, _, _) = PRProjection.project(more, now: at(31)) else {
+            Issue.record("expected flat"); return
+        }
+        #expect(current >= 200 - 1e-9 && current <= 200 + 1e-9)
+    }
+
+    @Test func steadyWeeklyGainStillProjectsUp() throws {
+        // Two sessions a week for 8 weeks, gaining ~2 lb a week from 200.
+        let days = (0..<8).flatMap { [Double($0) * 7, Double($0) * 7 + 3] }
+        let pts = series(days: days) { 200 + 2 * $0 / 7 }
+        guard case let .rising(current, targets, sessions) = PRProjection.project(pts, now: at(53)) else {
+            Issue.record("expected rising"); return
+        }
+        #expect(sessions == 16)
+        // "Now" is the trend at the last session (day 52 ≈ 214.9), not extrapolated.
+        #expect(current <= 200 + 2 * 52.0 / 7 + 1e-9 && current > 210)
+        #expect(targets[0].value > current && targets[1].value > targets[0].value)
     }
 
     @Test func risingTrendProjectsSlowingGainsWithinTheCap() throws {
