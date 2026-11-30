@@ -75,7 +75,7 @@ struct LiveView: View {
                     .minimumScaleFactor(0.7)
                     .foregroundStyle(.white)
                     .padding(.top, 2)
-                    .accessibilityLabel("Target hit. Velocity loss target reached, rack it.")
+                    .accessibilityLabel("Target hit. Your set has slowed to your velocity-loss target.")
             }
 
             Spacer(minLength: 4)
