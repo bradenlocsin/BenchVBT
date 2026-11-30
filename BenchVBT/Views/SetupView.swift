@@ -11,6 +11,10 @@ struct SetupView: View {
     @AppStorage(SettingsKeys.threshold) private var threshold: Double = 20
     @AppStorage(SettingsKeys.debugDump) private var debugDump = false
     @State private var crown: Double = 225
+    /// The crown changes the weight, so the weight readout holds focus by default; the
+    /// ScrollView around it then scrolls by touch only.
+    @FocusState private var weightFocused: Bool
+    @Namespace private var focusNamespace
 
     private var exercise: Exercise { Exercise(stored: exerciseRaw) }
 
@@ -21,7 +25,7 @@ struct SetupView: View {
 
     var body: some View {
         // Scrolls by touch: with the spotted button, End Workout and a status line this is
-        // taller than a 40/41 mm screen. The crown stays on the weight (focus below).
+        // taller than a 40/41 mm screen. The crown stays on the weight (it holds focus).
         ScrollView {
             VStack(spacing: 4) {
                 Button { pickingExercise = true } label: {
@@ -60,6 +64,11 @@ struct SetupView: View {
                     @unknown default: break
                     }
                 }
+                .focusable()
+                .focused($weightFocused)
+                .prefersDefaultFocus(in: focusNamespace)
+                .digitalCrownRotation($crown, from: exercise.minWeightLb, through: 995, by: 5,
+                                      sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
                 Text(subtitle)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -88,15 +97,18 @@ struct SetupView: View {
                 }
             }
         }
-        .focusable()
-        .digitalCrownRotation($crown, from: exercise.minWeightLb, through: 995, by: 5,
-                              sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .focusScope(focusNamespace)
         .onChange(of: crown) { _, newValue in
             weight = (newValue / 5).rounded() * 5
             UserDefaults.standard.set(weight, forKey: SettingsKeys.weight(for: exercise))
         }
-        .onAppear(perform: loadWeight)
+        .onAppear {
+            loadWeight()
+            weightFocused = true
+        }
         .onChange(of: exerciseRaw) { _, _ in loadWeight() }
+        // Give the crown back to the weight after the lift picker closes.
+        .onChange(of: pickingExercise) { _, picking in if !picking { weightFocused = true } }
         .sheet(isPresented: $pickingExercise) {
             List(Exercise.allCases) { e in
                 Button {
