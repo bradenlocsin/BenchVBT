@@ -60,10 +60,12 @@ enum UpdateLog {
             .init(kind: .fixed, text: "If your workout is ended from Control Center mid-set, the set is now saved."),
             .init(kind: .improved, text: "Sensor problems now show on the watch during the set, not after."),
             .init(kind: .improved, text: "The watch setup screen scrolls on smaller watches."),
+            .init(kind: .fixed, text: "Ending a set from your iPhone while the watch is still starting it now works."),
+            .init(kind: .fixed, text: "\"Last rep was all I had\" now stays set after your watch syncs."),
             .init(kind: .improved, text: "The watch's tracker now follows the bench weight you use most, not only 225."),
             .init(kind: .new, text: "CSV export now includes which lift each set was."),
             .init(kind: .improved, text: "Delete all data now removes body-weight entries too, and says exactly what it deletes."),
-            .init(kind: .improved, text: "Numbers and chart labels grow with your iPhone text size, and VoiceOver reads more of both apps."),
+            .init(kind: .improved, text: "Every iPhone screen stays readable at the largest text sizes, and VoiceOver reads more of both apps."),
             .init(kind: .improved, text: "If the app ever can't open your saved data, it now says so instead of crashing, and leaves your data untouched."),
         ]),
         AppRelease(version: "1.2", changes: [
