@@ -4,7 +4,8 @@ import Foundation
 /// scripts/calibrate.py), so new ones can go anywhere; keep existing names stable.
 public enum SetCSV {
     public static let columns = ["date", "exercise", "weight_lb", "reps", "spotted_reps", "best_mcv",
-                                 "first_rep_mcv", "velocity_loss_pct", "rep_mcvs", "manual"]
+                                 "first_rep_mcv", "velocity_loss_pct", "rep_mcvs", "manual",
+                                 "last_rep_was_max"]
     public static var header: String { columns.joined(separator: ",") }
 
     public static func row(_ r: SetRecord, timeZone: TimeZone = .current) -> String {
@@ -20,6 +21,7 @@ public enum SetCSV {
             num(r.velocityLossPercent, 1),
             r.repMCVs.map { String(format: "%.3f", $0) }.joined(separator: ";"),
             r.isManualEntry ? "true" : "false",
+            r.lastRepWasMax ? "true" : "false",
         ].joined(separator: ",")
     }
 

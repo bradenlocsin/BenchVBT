@@ -36,7 +36,7 @@ final class WatchSync: NSObject {
         let s = WCSession.default
         let active = WCSession.isSupported() && s.activationState == .activated
         TombstoneStore.record(ids, sent: active)
-        if active, let data = SyncProtocol.encode(ids) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+        if active { s.transferUserInfo(TombstoneStore.info(for: ids)) }
     }
 
     /// The user changed the threshold on the watch: tell the phone (newest change wins).
@@ -99,9 +99,7 @@ final class WatchSync: NSObject {
         var info: [String: Any] = [:]
         let records = tombstones.filter(all.map(\.record))
         if !records.isEmpty, let data = SyncProtocol.encode(records) { info[SyncProtocol.setsKey] = data }
-        if !tombstones.isEmpty, let data = SyncProtocol.encode(Array(tombstones.ids)) {
-            info[SyncProtocol.deletedKey] = data
-        }
+        info.merge(TombstoneStore.allInfo) { _, new in new }
         if !info.isEmpty { transfer(info) }
     }
 
@@ -118,7 +116,7 @@ final class WatchSync: NSObject {
         }
         // Deletions made before the session came up.
         let unsent = TombstoneStore.takeUnsent()
-        if !unsent.isEmpty, let data = SyncProtocol.encode(unsent) { transfer([SyncProtocol.deletedKey: data]) }
+        if !unsent.isEmpty { transfer(TombstoneStore.info(for: unsent)) }
         apply(WCSession.default.receivedApplicationContext)
         // A threshold changed here while the session was down.
         if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
@@ -154,10 +152,9 @@ final class WatchSync: NSObject {
         }
         // Deletions first: a full-history request carries the phone's, and the resend must
         // not include those sets.
-        if let data = info[SyncProtocol.deletedKey] as? Data,
-           let ids = SyncProtocol.decode([UUID].self, from: data) {
-            container?.mainContext.deleteSets(withIDs: ids)
-            SetSession.shared.setsDeleted(ids)
+        if let deleted = SyncProtocol.deletions(in: info) {
+            container?.mainContext.deleteSets(withIDs: deleted.ids, deletedAt: deleted.dates)
+            SetSession.shared.setsDeleted(deleted.ids)
         }
         if info[SyncProtocol.requestAllKey] as? Bool == true {
             sendAll()

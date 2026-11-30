@@ -27,12 +27,25 @@ public struct Tombstones: Codable, Sendable, Equatable {
     public var isEmpty: Bool { deletedAt.isEmpty }
     public func contains(_ id: UUID) -> Bool { deletedAt[id] != nil }
 
-    /// Remember `ids` as deleted. `sent` is false when they couldn't be passed on yet.
-    public mutating func record(_ ids: some Sequence<UUID>, at date: Date = .now, sent: Bool = true) {
-        for id in ids {
-            deletedAt[id] = max(deletedAt[id] ?? date, date)
+    /// Remember `ids` as deleted at `dates` (same order; the other device's original dates)
+    /// or, without them, at `date`. An id already known keeps its earliest date: deletions
+    /// echo back and forth on every full-history resend, and restamping them would keep them
+    /// from ever aging out. `sent` is false when they couldn't be passed on yet.
+    public mutating func record(_ ids: some Sequence<UUID>, dates: [Date]? = nil, at date: Date = .now,
+                                sent: Bool = true) {
+        let ids = Array(ids)
+        let dates = dates?.count == ids.count ? dates : nil
+        for (i, id) in ids.enumerated() {
+            // A clock ahead of ours mustn't make a deletion outlive maxAge here.
+            let when = min(dates?[i] ?? date, date)
+            deletedAt[id] = min(deletedAt[id] ?? when, when)
             if !sent { unsent.insert(id) }
         }
+    }
+
+    /// When each of `ids` was deleted (`fallback` for any not remembered), to send along.
+    public func dates(for ids: [UUID], fallback: Date = .now) -> [Date] {
+        ids.map { deletedAt[$0] ?? fallback }
     }
 
     /// Hands back the deletions still to send and marks them sent.
@@ -55,6 +68,27 @@ public struct Tombstones: Codable, Sendable, Equatable {
             deletedAt = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
         }
         unsent.formIntersection(deletedAt.keys)
+    }
+}
+
+// MARK: - "Last rep was all I had"
+
+/// "Last rep was all I had" is set on the phone, but the watch resends its copy of every set
+/// on each full-history request, which can land before (or without) the phone's edit. So the
+/// most recent edit wins, and a copy that doesn't know the value can't clear it.
+public enum LastRepWasMaxSync {
+    /// The value and edit time to keep after merging an incoming copy into a local one.
+    /// - An incoming copy that doesn't say (`incoming == nil`, an older build) keeps ours.
+    /// - An incoming copy with no edit time only applies while ours has none either.
+    /// - Otherwise the strictly newer edit wins.
+    public static func merge(local: Bool, localEditedAt: Date?,
+                             incoming: Bool?, incomingEditedAt: Date?) -> (value: Bool, editedAt: Date?) {
+        guard let incoming else { return (local, localEditedAt) }
+        guard let incomingEditedAt else {
+            return localEditedAt == nil ? (incoming, nil) : (local, localEditedAt)
+        }
+        if let localEditedAt, localEditedAt >= incomingEditedAt { return (local, localEditedAt) }
+        return (incoming, incomingEditedAt)
     }
 }
 

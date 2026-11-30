@@ -50,8 +50,7 @@ final class PhoneSync: NSObject {
         let s = WCSession.default
         guard WCSession.isSupported(), s.activationState == .activated, s.isPaired else { return }
         var request: [String: Any] = [SyncProtocol.requestAllKey: true]
-        let deleted = TombstoneStore.current.ids
-        if !deleted.isEmpty, let data = SyncProtocol.encode(Array(deleted)) { request[SyncProtocol.deletedKey] = data }
+        request.merge(TombstoneStore.allInfo) { _, new in new }
         nonisolated(unsafe) let payload = request
         if s.isReachable {
             s.sendMessage(payload, replyHandler: nil) { _ in
@@ -162,11 +161,16 @@ final class PhoneSync: NSObject {
     }
 
     /// Mirror a phone-side edit (e.g. spotted reps) to the watch, so its copy — which it
-    /// resends on every full-history request — doesn't overwrite the change.
+    /// resends on every full-history request — doesn't overwrite the change. Held until the
+    /// session is active if it isn't yet.
     func send(_ sets: [BenchSet]) {
+        guard !sets.isEmpty else { return }
         let s = WCSession.default
-        guard !sets.isEmpty, WCSession.isSupported(), s.activationState == .activated,
-              let data = SyncProtocol.encode(sets.map(\.record)) else { return }
+        guard WCSession.isSupported(), s.activationState == .activated,
+              let data = SyncProtocol.encode(sets.map(\.record)) else {
+            PendingEditStore.add(sets.map(\.uuid))
+            return
+        }
         s.transferUserInfo([SyncProtocol.setsKey: data])
     }
 
@@ -177,15 +181,20 @@ final class PhoneSync: NSObject {
         let s = WCSession.default
         let active = WCSession.isSupported() && s.activationState == .activated
         TombstoneStore.record(ids, sent: active)
-        if active, let data = SyncProtocol.encode(ids) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+        if active { s.transferUserInfo(TombstoneStore.info(for: ids)) }
     }
 
-    /// Deletions made before the session came up, and a threshold changed meanwhile.
+    /// Deletions and edits made before the session came up, and a threshold changed meanwhile.
     private func flushAfterActivation() {
         let s = WCSession.default
         guard WCSession.isSupported(), s.activationState == .activated else { return }
         let unsent = TombstoneStore.takeUnsent()
-        if !unsent.isEmpty, let data = SyncProtocol.encode(unsent) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+        if !unsent.isEmpty { s.transferUserInfo(TombstoneStore.info(for: unsent)) }
+        let edited = PendingEditStore.take()
+        if !edited.isEmpty, let context = container?.mainContext {
+            let sets = ((try? context.fetch(FetchDescriptor<BenchSet>())) ?? []).filter { edited.contains($0.uuid) }
+            send(sets)
+        }
         if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
     }
 
@@ -235,9 +244,8 @@ final class PhoneSync: NSObject {
         // The watch's threshold, if changed there more recently than here.
         ThresholdSettings.applyRemote(info)
         guard let context = container?.mainContext else { return }
-        if let data = info[SyncProtocol.deletedKey] as? Data,
-           let ids = SyncProtocol.decode([UUID].self, from: data) {
-            context.deleteSets(withIDs: ids)
+        if let deleted = SyncProtocol.deletions(in: info) {
+            context.deleteSets(withIDs: deleted.ids, deletedAt: deleted.dates)
         }
         if let data = info[SyncProtocol.setsKey] as? Data,
            let records = SyncProtocol.decode([SetRecord].self, from: data), !records.isEmpty {

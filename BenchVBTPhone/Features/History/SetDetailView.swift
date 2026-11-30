@@ -140,7 +140,7 @@ struct SetDetailView: View {
     private var oneRepMaxCard: some View {
         let estimate = Analytics.estimate(for: set, among: allSets, benchMVT: benchMVT)
         let allIHad = Binding(get: { set.lastRepWasMax }, set: { on in
-            set.lastRepWasMax = on
+            set.setLastRepWasMax(on)
             try? modelContext.save()
             PhoneSync.shared.send([set])
         })
