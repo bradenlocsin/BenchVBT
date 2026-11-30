@@ -58,6 +58,9 @@ final class SetSession {
         self.container = container
     }
 
+    /// False when the store couldn't be opened: there's nowhere to save a set.
+    var hasStore: Bool { container != nil }
+
     func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool) async {
         guard phase == .idle else { return }
         phase = .starting
@@ -101,6 +104,7 @@ final class SetSession {
     /// after the launch itself, so wait briefly for them; anything later is picked up by
     /// `adoptPhoneStart`.
     func startFromPhone() async {
+        guard hasStore else { return }
         guard phase == .idle else { publishLive(); return }
         await WatchSync.shared.waitForFreshStartRequest(timeout: .seconds(3))
         guard phase == .idle else { publishLive(); return }

@@ -14,9 +14,12 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
 
     /// watchOS relaunched the app (after a crash or being killed) with its workout still
     /// active. Without this the session is orphaned: never ended, never saved to Health.
+    /// If the store didn't open no set can run, so just end it.
     func handleActiveWorkoutRecovery() {
         Task { @MainActor in
-            await SetSession.shared.workout.recover()
+            let workout = SetSession.shared.workout
+            await workout.recover()
+            if !SetSession.shared.hasStore { await workout.end() }
         }
     }
 }
