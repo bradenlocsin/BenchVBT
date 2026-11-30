@@ -32,7 +32,7 @@ struct HistoryManualSetSheet: View {
                                increment: { reps = min(50, reps + 1) },
                                canDecrement: reps > 1, canIncrement: reps < 50)
                 } footer: {
-                    Text("Est. 1RM \(Fmt.weight(OneRepMax.epley(weightLb: weight, reps: reps).rounded())) lb · Volume \(Fmt.volume(weight * Double(reps))) lb")
+                    Text("Est. 1RM \(Fmt.weight(OneRepMax.epley(weightLb: weight, reps: reps).rounded())) lb if taken to failure · Volume \(Fmt.volume(weight * Double(reps))) lb")
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }

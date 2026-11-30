@@ -13,7 +13,6 @@ struct WorkoutDay: Identifiable, Hashable {
     /// Heaviest set (most reps breaks ties).
     var topSet: BenchSet? { sets.max { ($0.weightLb, $0.reps) < ($1.weightLb, $1.reps) } }
     var bestMCV: Double? { sets.compactMap(\.bestMCV).max() }
-    var bestEstimatedOneRepMax: Double? { sets.map { OneRepMax.epley(weightLb: $0.weightLb, reps: $0.reps) }.max() }
 }
 
 enum Analytics {
@@ -42,11 +41,6 @@ enum Analytics {
     /// Sets at exactly this load, chronological.
     static func sets(_ sets: [BenchSet], atLoad weightLb: Double) -> [BenchSet] {
         sets.filter { $0.weightLb == weightLb }.sorted { $0.date < $1.date }
-    }
-
-    /// Best Epley e1RM across all sets.
-    static func bestEstimatedOneRepMax(_ sets: [BenchSet]) -> Double? {
-        sets.map { OneRepMax.epley(weightLb: $0.weightLb, reps: $0.reps) }.max()
     }
 }
 

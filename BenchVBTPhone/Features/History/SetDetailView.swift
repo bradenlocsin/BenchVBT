@@ -1,4 +1,5 @@
 import Charts
+import SwiftData
 import SwiftUI
 import VBTCore
 
@@ -8,6 +9,8 @@ struct SetDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
+    @AppStorage(PhoneSettingsKeys.mvt) private var benchMVT: Double = OneRepMax.benchMVT
+    @Query(sort: \BenchSet.date) private var allSets: [BenchSet]
 
     var body: some View {
         let m = SetVelocityMetrics(set: set, fallbackThreshold: threshold)
@@ -17,9 +20,11 @@ struct SetDetailView: View {
                 if m.hasVelocity {
                     chartCard(m)
                     statsCard(m)
+                    oneRepMaxCard
                     spotterCard(m)
                     repTable(m)
                 } else {
+                    oneRepMaxCard
                     spotterCard(m)
                     manualCard(m)
                 }
@@ -122,12 +127,74 @@ struct SetDetailView: View {
                 }
                 Divider().gridCellUnsizedAxes(.horizontal)
                 GridRow {
-                    StatTile(title: "Est. 1RM", value: Fmt.weight(m.estimatedOneRepMax.rounded()), unit: "lb",
-                             caption: "Epley")
                     StatTile(title: "Volume", value: Fmt.volume(m.volume), unit: "lb")
+                    StatTile(title: "Epley", value: Fmt.weight(m.estimatedOneRepMax.rounded()), unit: "lb",
+                             caption: "If taken to failure")
                 }
             }
         }
+    }
+
+    // MARK: Estimated 1RM
+
+    private var oneRepMaxCard: some View {
+        let estimate = Analytics.estimate(for: set, among: allSets, benchMVT: benchMVT)
+        let allIHad = Binding(get: { set.lastRepWasMax }, set: { on in
+            set.lastRepWasMax = on
+            try? modelContext.save()
+            PhoneSync.shared.send([set])
+        })
+        return Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("ESTIMATED 1RM").font(.eyebrow).foregroundStyle(.secondary)
+                    Spacer()
+                    if !set.exercise.hasPublishedMVT {
+                        Pill(text: "Beta", color: Theme.warning)
+                    }
+                }
+                if let estimate {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(E1RMFormat.value(estimate))
+                            .font(.statNumber)
+                            .foregroundStyle(Theme.accentGradient)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text("lb").font(.statUnit).foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        if !estimate.isLowerBound {
+                            Text("Likely \(E1RMFormat.range(estimate)) lb")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                    Text(caption(estimate))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Divider()
+                Toggle(isOn: allIHad.animation(.snappy)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Last rep was all I had").font(.subheadline.weight(.semibold))
+                        Text("Turn on for a true max or a set to failure. It teaches the estimate your own near-failure speed.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(Theme.accent)
+            }
+        }
+    }
+
+    private func caption(_ e: E1RMEstimate) -> String {
+        var text = E1RMFormat.basis(e)
+        if let rir = e.repsInReserve, e.sources.contains(.velocityRIR), !e.isLowerBound {
+            text += " · bar speed says \(E1RMFormat.repsInReserve(rir))"
+        }
+        return text + ". An estimate, not a tested max."
     }
 
     // MARK: Spotter
@@ -239,9 +306,8 @@ struct SetDetailView: View {
         VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
             Card {
                 HStack(alignment: .top, spacing: 16) {
-                    StatTile(title: "Est. 1RM", value: Fmt.weight(m.estimatedOneRepMax.rounded()), unit: "lb",
-                             caption: "Epley")
                     StatTile(title: "Volume", value: Fmt.volume(m.volume), unit: "lb")
+                    StatTile(title: "Reps", value: "\(set.reps)")
                 }
             }
             Card {

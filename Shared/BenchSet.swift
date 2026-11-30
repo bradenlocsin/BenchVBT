@@ -29,12 +29,16 @@ final class BenchSet {
     var thresholdPercent: Double?
     /// Logged by hand / imported (no velocity data).
     var isManualEntry: Bool
+    /// "Last rep was all I had": the set ended at true failure. Teaches the 1RM estimate your
+    /// own near-failure speed. Added in v1.3; the default lets existing stores migrate.
+    var lastRepWasMax: Bool = false
 
     init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
          repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
          velocityLossPercent: Double? = nil, thresholdPercent: Double? = nil, isManualEntry: Bool = false,
-         spottedReps: Int = 0, exercise: Exercise = .benchPress) {
+         spottedReps: Int = 0, exercise: Exercise = .benchPress, lastRepWasMax: Bool = false) {
         self.uuid = uuid
+        self.lastRepWasMax = lastRepWasMax
         self.exerciseRaw = exercise.rawValue
         self.spottedReps = spottedReps
         self.date = date
@@ -53,7 +57,8 @@ final class BenchSet {
         self.init(uuid: r.id, date: r.date, weightLb: r.weightLb, reps: r.reps, repMCVs: r.repMCVs,
                   repPeakVelocities: r.repPeakVelocities, repDurations: r.repDurations, bestMCV: r.bestMCV,
                   velocityLossPercent: r.velocityLossPercent, thresholdPercent: r.thresholdPercent,
-                  isManualEntry: r.isManualEntry, spottedReps: r.spottedReps, exercise: r.exercise)
+                  isManualEntry: r.isManualEntry, spottedReps: r.spottedReps, exercise: r.exercise,
+                  lastRepWasMax: r.lastRepWasMax)
     }
 
     func update(from r: SetRecord) {
@@ -63,13 +68,15 @@ final class BenchSet {
         thresholdPercent = r.thresholdPercent; isManualEntry = r.isManualEntry
         spottedReps = r.spottedReps
         exerciseRaw = r.exercise.rawValue
+        lastRepWasMax = r.lastRepWasMax
     }
 
     var record: SetRecord {
         SetRecord(id: uuid, date: date, weightLb: weightLb, reps: reps, repMCVs: repMCVs,
                   repPeakVelocities: repPeakVelocities, repDurations: repDurations, bestMCV: bestMCV,
                   velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
-                  isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise)
+                  isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise,
+                  lastRepWasMax: lastRepWasMax)
     }
 
     var exercise: Exercise { Exercise(stored: exerciseRaw) }

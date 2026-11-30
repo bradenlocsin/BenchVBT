@@ -318,19 +318,45 @@ public struct StrengthEstimator: Sendable {
         return reps.estimate
     }
 
-    /// Best current estimate as of `date`: reps-based sets since `since` (default: the profile
-    /// window) blended with the profile of the last two weeks. nil when there are no sets.
-    public func estimate(history all: [SetRecord], asOf date: Date, since: Date? = nil) -> E1RMEstimate? {
+    /// What went into a current estimate, for showing the parts side by side.
+    public struct Breakdown: Sendable {
+        /// The blended best estimate.
+        public var estimate: E1RMEstimate?
+        /// Reps + speed part (may be a lower bound if every set was light).
+        public var reps: E1RMEstimate?
+        /// Load–velocity part, when the profile passed its guards.
+        public var profile: E1RMEstimate?
+        public var fittedProfile: LoadVelocityProfile?
+        /// The profile window had loads ≥ 25% apart (false = "need a heavier or lighter set").
+        public var hasLoadSpread: Bool
+        public var failure: FailureVelocity
+        /// Sets the reps part looked at.
+        public var setCount: Int
+    }
+
+    /// Best current estimate as of `date`, with its parts: reps-based sets since `since` (default:
+    /// the profile window) blended with the profile of the last two weeks.
+    public func breakdown(history all: [SetRecord], asOf date: Date, since: Date? = nil) -> Breakdown {
         let past = history(all, upTo: date)
         let failure = FailureVelocity.learn(from: past, fallback: mvt)
         let from = since ?? date.addingTimeInterval(-Double(Self.profileDays) * 86_400)
         let recent = past.filter { $0.date >= from }
-        guard !recent.isEmpty else { return nil }
+        let window = profileWindow(past, endingAt: date)
+        var result = Breakdown(hasLoadSpread: Self.hasLoadSpread(window), failure: failure, setCount: recent.count)
+        guard !recent.isEmpty else { return result }
         let reps = combinedRepsEstimate(recent, failure: failure)
         let repsIsFloor = reps?.isFloor ?? true
-        let profile = profileEstimate(profileWindow(past, endingAt: date),
-                                      reference: repsIsFloor ? nil : reps?.estimate.value)?.estimate
-        let parts = [repsIsFloor && profile != nil ? nil : reps?.estimate, profile].compactMap { $0 }
-        return Self.blend(parts)
+        let profile = profileEstimate(window, reference: repsIsFloor ? nil : reps?.estimate.value)
+        let parts = [repsIsFloor && profile != nil ? nil : reps?.estimate, profile?.estimate].compactMap { $0 }
+        result.reps = reps?.estimate
+        result.profile = profile?.estimate
+        result.fittedProfile = profile?.profile
+        result.estimate = Self.blend(parts)
+        return result
+    }
+
+    /// Best current estimate as of `date`. nil when there are no sets in the window.
+    public func estimate(history all: [SetRecord], asOf date: Date, since: Date? = nil) -> E1RMEstimate? {
+        breakdown(history: all, asOf: date, since: since).estimate
     }
 }
