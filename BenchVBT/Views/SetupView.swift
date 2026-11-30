@@ -20,51 +20,72 @@ struct SetupView: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
-            Button { pickingExercise = true } label: {
-                HStack(spacing: 3) {
-                    Text(exercise.name.uppercased())
-                    if exercise.isBeta { Text("BETA").foregroundStyle(.orange) }
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-                }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text("\(Int(weight))")
-                    .font(.system(size: 52, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                Text("lb")
-                    .font(.headline)
+        // Scrolls by touch: with the spotted button, End Workout and a status line this is
+        // taller than a 40/41 mm screen. The crown stays on the weight (focus below).
+        ScrollView {
+            VStack(spacing: 4) {
+                Button { pickingExercise = true } label: {
+                    HStack(spacing: 3) {
+                        Text(exercise.name.uppercased())
+                        if exercise.isBeta { Text("BETA").foregroundStyle(.orange) }
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .foregroundStyle(.secondary)
-            }
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            Button {
-                Task { await session.start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: debugDump) }
-            } label: {
-                Label("Start Set", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .tint(.green)
-
-            if let last = session.lastSaved, let at = session.lastSavedAt,
-               Date.now.timeIntervalSince(at) < 15 * 60 {
-                spottedButton(last)
-            }
-
-            if session.workout.isRunning {
-                Button("End Workout", role: .destructive) {
-                    Task { await session.endWorkout() }
                 }
-                .font(.footnote)
-            }
-            if let msg = session.statusMessage ?? session.workout.lastError {
-                Text(msg).font(.caption2).foregroundStyle(.orange).lineLimit(2)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Lift: \(exercise.name)\(exercise.isBeta ? ", beta" : "")")
+                .accessibilityHint("Choose a different lift")
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text("\(Int(weight))")
+                        .font(.system(size: 52, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                    Text("lb")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Weight")
+                .accessibilityValue("\(Int(weight)) pounds")
+                .accessibilityHint("Turn the Digital Crown, or swipe up or down, to change")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: crown = min(995, weight + 5)
+                    case .decrement: crown = max(exercise.minWeightLb, weight - 5)
+                    @unknown default: break
+                    }
+                }
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                Button {
+                    Task { await session.start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: debugDump) }
+                } label: {
+                    Label("Start Set", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .tint(.green)
+
+                if let last = session.lastSaved, let at = session.lastSavedAt,
+                   Date.now.timeIntervalSince(at) < 15 * 60 {
+                    spottedButton(last)
+                }
+
+                if session.workout.isRunning {
+                    Button("End Workout", role: .destructive) {
+                        Task { await session.endWorkout() }
+                    }
+                    .font(.footnote)
+                }
+                if let msg = session.statusMessage ?? session.workout.lastError {
+                    Text(msg).font(.caption2).foregroundStyle(.orange).lineLimit(2)
+                }
             }
         }
         .focusable()
