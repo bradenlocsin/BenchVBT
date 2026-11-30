@@ -13,6 +13,9 @@ final class WatchSync: NSObject {
     /// `startRequestedAt` of the last phone start we applied; the application context is
     /// redelivered on every launch and must not re-apply the same request.
     private var appliedStartRequest: Date?
+    /// Application context is replaced wholesale on every update (live state, threshold), so
+    /// keep the merged dict.
+    private var context: [String: Any] = [:]
 
     func activate(container: ModelContainer) {
         self.container = container
@@ -26,9 +29,28 @@ final class WatchSync: NSObject {
         transfer([SyncProtocol.setsKey: data])
     }
 
+    /// Mirror a watch-side delete to the phone. Remembered here either way, so the phone's
+    /// copy can't come back; held until the session is active if it isn't yet.
     func sendDeletion(_ ids: [UUID]) {
-        guard !ids.isEmpty, let data = SyncProtocol.encode(ids) else { return }
-        transfer([SyncProtocol.deletedKey: data])
+        guard !ids.isEmpty else { return }
+        let s = WCSession.default
+        let active = WCSession.isSupported() && s.activationState == .activated
+        TombstoneStore.record(ids, sent: active)
+        if active, let data = SyncProtocol.encode(ids) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+    }
+
+    /// The user changed the threshold on the watch: tell the phone (newest change wins).
+    func pushThreshold(_ percent: Double) {
+        guard let payload = ThresholdSettings.localChange(percent) else { return }
+        updateContext(payload)
+    }
+
+    private func updateContext(_ values: [String: Any]) {
+        let s = WCSession.default
+        guard WCSession.isSupported(), s.activationState == .activated else { return }
+        if context.isEmpty { context = s.applicationContext }
+        context.merge(values) { _, new in new }
+        try? s.updateApplicationContext(context)
     }
 
     /// Live mirror for the phone. An instant message when the phone is reachable; the latest
@@ -40,7 +62,7 @@ final class WatchSync: NSObject {
         guard WCSession.isSupported(), s.activationState == .activated,
               let data = SyncProtocol.encode(state) else { return }
         let payload = [SyncProtocol.liveKey: data]
-        try? s.updateApplicationContext(payload)
+        updateContext(payload)
         if s.isReachable { s.sendMessage(payload, replyHandler: nil, errorHandler: nil) }
     }
 
@@ -61,17 +83,26 @@ final class WatchSync: NSObject {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: timeout)
         while clock.now < deadline {
-            if let at = appliedStartRequest, Date.now.timeIntervalSince(at) < 30 { return }
+            if StartRequest.isForThisLaunch(appliedStartRequest) { return }
             apply(WCSession.default.receivedApplicationContext)
-            if let at = appliedStartRequest, Date.now.timeIntervalSince(at) < 30 { return }
+            if StartRequest.isForThisLaunch(appliedStartRequest) { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
+    /// Resends every set, with every deletion remembered here so the phone drops any copy
+    /// it still has.
     func sendAll() {
         guard let context = container?.mainContext,
               let all = try? context.fetch(FetchDescriptor<BenchSet>()) else { return }
-        send(all)
+        let tombstones = TombstoneStore.current
+        var info: [String: Any] = [:]
+        let records = tombstones.filter(all.map(\.record))
+        if !records.isEmpty, let data = SyncProtocol.encode(records) { info[SyncProtocol.setsKey] = data }
+        if !tombstones.isEmpty, let data = SyncProtocol.encode(Array(tombstones.ids)) {
+            info[SyncProtocol.deletedKey] = data
+        }
+        if !info.isEmpty { transfer(info) }
     }
 
     private func transfer(_ info: [String: Any]) {
@@ -85,18 +116,21 @@ final class WatchSync: NSObject {
             sendAll()
             UserDefaults.standard.set(true, forKey: initialSyncKey)
         }
+        // Deletions made before the session came up.
+        let unsent = TombstoneStore.takeUnsent()
+        if !unsent.isEmpty, let data = SyncProtocol.encode(unsent) { transfer([SyncProtocol.deletedKey: data]) }
         apply(WCSession.default.receivedApplicationContext)
+        // A threshold changed here while the session was down.
+        if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
     }
 
     fileprivate func apply(_ info: [String: Any]) {
-        if let t = info[SyncProtocol.thresholdKey] as? Double {
-            UserDefaults.standard.set(min(40, max(15, t)), forKey: SettingsKeys.threshold)
-        }
+        ThresholdSettings.applyRemote(info)
         // Only honour the phone's weight for a fresh start request; the application
         // context is redelivered on every launch.
         if let w = info[SyncProtocol.startWeightKey] as? Double, w > 0,
-           let at = info[SyncProtocol.startRequestedAtKey] as? Date, Date.now.timeIntervalSince(at) < 120,
-           at != appliedStartRequest {
+           let at = info[SyncProtocol.startRequestedAtKey] as? Date,
+           StartRequest.shouldApply(requestedAt: at, lastApplied: appliedStartRequest) {
             appliedStartRequest = at
             let exercise = Exercise(stored: info[SyncProtocol.startExerciseKey] as? String)
             UserDefaults.standard.set(exercise.rawValue, forKey: SettingsKeys.exercise)
@@ -118,12 +152,14 @@ final class WatchSync: NSObject {
                 SetSession.shared.publishLive()
             }
         }
-        if info[SyncProtocol.requestAllKey] as? Bool == true {
-            sendAll()
-        }
+        // Deletions first: a full-history request carries the phone's, and the resend must
+        // not include those sets.
         if let data = info[SyncProtocol.deletedKey] as? Data,
            let ids = SyncProtocol.decode([UUID].self, from: data) {
             container?.mainContext.deleteSets(withIDs: ids)
+        }
+        if info[SyncProtocol.requestAllKey] as? Bool == true {
+            sendAll()
         }
         if let data = info[SyncProtocol.setsKey] as? Data,
            let records = SyncProtocol.decode([SetRecord].self, from: data) {

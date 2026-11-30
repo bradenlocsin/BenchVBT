@@ -112,12 +112,16 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
 public enum SyncProtocol {
     /// [SetRecord] JSON — upsert by id.
     public static let setsKey = "sets"
-    /// [UUID] JSON — delete by id.
+    /// [UUID] JSON — delete by id (and never accept that id again). Also sent alongside a
+    /// full-history request or resend, carrying every deletion the sender remembers.
     public static let deletedKey = "deletedIDs"
     /// Bool — phone asks the watch to resend its full history.
     public static let requestAllKey = "requestAll"
-    /// Double — velocity-loss threshold %, phone → watch (application context).
+    /// Double — velocity-loss threshold %, either direction (application context).
     public static let thresholdKey = "thresholdPercent"
+    /// Date — when `thresholdKey` was last changed by hand; the newer change wins
+    /// (see `ThresholdSync`). Missing from older builds.
+    public static let thresholdUpdatedAtKey = "thresholdUpdatedAt"
     /// Double — weight for a set started from the phone (application context).
     public static let startWeightKey = "startWeightLb"
     /// String (`Exercise.rawValue`) — lift for a set started from the phone.

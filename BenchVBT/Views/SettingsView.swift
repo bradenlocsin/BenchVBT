@@ -1,4 +1,5 @@
 import SwiftUI
+import VBTCore
 
 struct SettingsView: View {
     @Environment(SetSession.self) private var session
@@ -9,12 +10,14 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                Stepper(value: $threshold, in: 15...40, step: 1) {
+                Stepper(value: $threshold, in: ThresholdSync.range, step: 1) {
                     VStack(alignment: .leading) {
                         Text("\(Int(threshold))%").font(.title3.monospacedDigit())
                         Text("speed drop that buzzes").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
+                // Tell the phone, so its older value doesn't overwrite this on the next launch.
+                .onChange(of: threshold) { _, new in WatchSync.shared.pushThreshold(new) }
             } header: {
                 Text("Velocity-loss target")
             }

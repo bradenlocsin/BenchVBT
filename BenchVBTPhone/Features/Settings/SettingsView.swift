@@ -256,7 +256,7 @@ struct SettingsView: View {
         } header: {
             Text("Data")
         } footer: {
-            Text("The CSV has one row per set: date, weight, reps, best and first-rep MCV, velocity loss and every rep's MCV.")
+            Text("The CSV has one row per set: date, lift, weight, reps, best and first-rep MCV, velocity loss and every rep's MCV.")
         }
     }
 
