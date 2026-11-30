@@ -1,4 +1,5 @@
 import Charts
+import SwiftData
 import SwiftUI
 import VBTCore
 

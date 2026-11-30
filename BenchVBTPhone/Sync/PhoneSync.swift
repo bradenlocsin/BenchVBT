@@ -147,7 +147,6 @@ final class PhoneSync: NSObject {
         guard WCSession.isSupported(), s.activationState == .activated else { return }
         // Instant messages only: a queued "end set" delivered later could end a different set.
         guard s.isReachable else {
-            if command == .endSet { startError = "Can't reach the watch — end the set there." }
             return
         }
         s.sendMessage([SyncProtocol.commandKey: command.rawValue], replyHandler: nil, errorHandler: nil)
