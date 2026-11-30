@@ -12,6 +12,10 @@ final class WorkoutManager: NSObject {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var authorizationRequested = false
+    /// In-flight `recover()`, awaited by `startIfNeeded`.
+    @ObservationIgnored private var recovery: Task<Void, Never>?
+    /// In-flight start, so overlapping `startIfNeeded` calls share one session.
+    @ObservationIgnored private var starting: Task<Void, Error>?
 
     private(set) var isRunning = false
     private(set) var lastError: String?
@@ -29,7 +33,23 @@ final class WorkoutManager: NSObject {
     }
 
     func startIfNeeded() async throws {
+        // A relaunch may still be picking up the previous workout: wait and use that one
+        // rather than starting a second HKWorkoutSession alongside it.
+        if let recovery { await recovery.value }
+        // Another start is already under way (e.g. a set ended from the phone while
+        // HealthKit was starting, then started again): share its result.
+        if let starting {
+            try await starting.value
+            return
+        }
         guard session == nil else { return }
+        let task = Task { try await self.beginSession() }
+        starting = task
+        defer { starting = nil }
+        try await task.value
+    }
+
+    private func beginSession() async throws {
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor
@@ -51,8 +71,21 @@ final class WorkoutManager: NSObject {
     /// The app was relaunched (crash, or watchOS killed it) while its workout was still
     /// active. Pick the session back up so the next set keeps 800 Hz and the workout still
     /// gets saved to Health; if it's already over, finish it cleanly instead of orphaning it.
+    /// `startIfNeeded` waits for this, so a Start Set tapped meanwhile adopts the recovered
+    /// workout instead of racing it.
     func recover() async {
+        if let recovery {
+            await recovery.value
+            return
+        }
         guard session == nil else { return }
+        let task = Task { await self.recoverSession() }
+        recovery = task
+        await task.value
+        recovery = nil
+    }
+
+    private func recoverSession() async {
         let recovered: HKWorkoutSession?
         do {
             recovered = try await store.recoverActiveWorkoutSession()
@@ -60,11 +93,19 @@ final class WorkoutManager: NSObject {
             lastError = error.localizedDescription
             return
         }
-        guard let recovered, session == nil else { return }
+        guard let recovered else { return }
         let builder = recovered.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: store,
                                                      workoutConfiguration: recovered.workoutConfiguration)
         recovered.delegate = self
+        // A workout started anyway (shouldn't happen now that starts wait for recovery):
+        // keep that one and close the recovered session properly instead of leaving it
+        // running unowned. Its delegate callback is ignored since it isn't `session`.
+        guard session == nil else {
+            if recovered.state != .ended { recovered.end() }
+            await finish(builder)
+            return
+        }
         switch recovered.state {
         case .running, .paused, .prepared:
             session = recovered
