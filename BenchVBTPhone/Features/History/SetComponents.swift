@@ -86,7 +86,7 @@ struct SetRepChart: View {
                     .annotation(position: .top, spacing: 4) {
                         if labelsAllBars || i == bestIndex {
                             Text(Fmt.mcv(v))
-                                .font(.system(size: 10, weight: i == bestIndex ? .bold : .medium, design: .rounded))
+                                .scaledSystemFont(size: 10, weight: i == bestIndex ? .bold : .medium, design: .rounded, relativeTo: .caption2)
                                 .monospacedDigit()
                                 .foregroundStyle(i == bestIndex ? .primary : .secondary)
                                 .padding(.horizontal, 3)

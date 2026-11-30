@@ -26,7 +26,7 @@ struct BodyWeightLogSheet: View {
                             .keyboardType(.decimalPad)
                             .focused($focused)
                             .multilineTextAlignment(.center)
-                            .font(.heroNumber)
+                            .heroNumberFont()
                             .monospacedDigit()
                             .frame(maxWidth: 200)
                             .onChange(of: text) { _, new in

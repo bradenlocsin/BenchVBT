@@ -40,7 +40,7 @@ struct DashboardHeroCard: View {
                                 .foregroundStyle(.secondary)
                             HStack(alignment: .firstTextBaseline, spacing: 4) {
                                 Text(Fmt.mcv(best))
-                                    .font(.heroNumber)
+                                    .heroNumberFont()
                                     .foregroundStyle(Theme.accentGradient)
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
@@ -57,7 +57,7 @@ struct DashboardHeroCard: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.secondary)
                             Text(session.topSet.map(SetFormat.load) ?? "—")
-                                .font(.heroNumber)
+                                .heroNumberFont()
                                 .monospacedDigit()
                             Pill(text: "No velocity data", color: .secondary, systemImage: "pencil")
                         }

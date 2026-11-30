@@ -315,7 +315,7 @@ struct SettingsView: View {
     private func aboutStep(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 22)
             Text(text)
