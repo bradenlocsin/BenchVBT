@@ -70,8 +70,11 @@ struct SetRepChart: View {
     var height: CGFloat = 160
 
     @State private var grown = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // Axis labels get huge at accessibility sizes: fewer of them, and a taller plot to hold them.
+        let large = dynamicTypeSize.isAccessibilitySize
         let best = mcvs.max() ?? 1
         let bestIndex = mcvs.firstIndex(of: best)
         let top = max(best, rackLine ?? 0) * 1.22
@@ -103,7 +106,7 @@ struct SetRepChart: View {
         }
         .chartYScale(domain: 0...top)
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: large ? 2 : 4)) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(.quaternary)
                 AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1)))
                     .font(.caption2)
@@ -114,7 +117,7 @@ struct SetRepChart: View {
                 AxisValueLabel().font(.caption2)
             }
         }
-        .frame(height: height)
+        .frame(height: large ? height * 1.4 : height)
         .task {
             try? await Task.sleep(for: .milliseconds(80))
             withAnimation(.spring(duration: 0.7, bounce: 0.15)) { grown = true }
@@ -141,6 +144,7 @@ struct SetRackLineLegend: View {
             Text("\(Fmt.mcv(rackLine)) m/s · \(Fmt.percent(threshold)) loss")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption)
     }
@@ -171,60 +175,109 @@ struct HistoryMiniBars: View {
 // MARK: - Set row
 
 /// One set in a list: load, time, mini bars, best MCV and velocity-loss pill.
+/// At accessibility text sizes the velocity half drops below the load so no number has to wrap.
 struct HistorySetRow: View {
     let set: BenchSet
     let threshold: Double
     var showsDate = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let m = SetVelocityMetrics(set: set, fallbackThreshold: threshold)
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(Fmt.weight(set.weightLb))
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                    Text("×")
-                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text("\(set.reps)")
-                        .font(.system(.title3, design: .rounded, weight: .bold))
-                    if set.spottedReps > 0 {
-                        Text("+\(set.spottedReps)")
-                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .foregroundStyle(Theme.warning)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    loadColumn
+                    if m.hasVelocity {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .center, spacing: 12) {
+                                HistoryMiniBars(mcvs: m.mcvs)
+                                bestMCV(m).fixedSize()
+                                lossPill(m)
+                            }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .center, spacing: 12) {
+                                    HistoryMiniBars(mcvs: m.mcvs)
+                                    bestMCV(m)
+                                }
+                                lossPill(m)
+                            }
+                        }
+                    } else {
+                        Pill(text: "Manual", color: .secondary, systemImage: "pencil")
                     }
                 }
-                .monospacedDigit()
-                Text((set.exercise == .benchPress ? "" : "\(set.exercise.shortName) · ")
-                     + (showsDate ? "\(Fmt.shortDay(set.date)) · \(SetFormat.time(set.date))" : SetFormat.time(set.date)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(minWidth: 84, alignment: .leading)
-
-            Spacer(minLength: 4)
-
-            if m.hasVelocity {
-                HistoryMiniBars(mcvs: m.mcvs)
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(Fmt.mcv(m.best))
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .monospacedDigit()
-                        Text("m/s").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                    }
-                    if let loss = m.velocityLoss {
-                        Pill(text: "−\(Fmt.percent(loss))", color: velocityLossColor(loss, threshold: m.threshold))
-                            .monospacedDigit()
-                    }
-                }
-                .frame(minWidth: 64, alignment: .trailing)
             } else {
-                Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                HStack(spacing: 12) {
+                    loadColumn
+                        .frame(minWidth: 84, alignment: .leading)
+
+                    Spacer(minLength: 4)
+
+                    if m.hasVelocity {
+                        HistoryMiniBars(mcvs: m.mcvs)
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            bestMCV(m)
+                            lossPill(m)
+                        }
+                        .frame(minWidth: 64, alignment: .trailing)
+                    } else {
+                        Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                    }
+                }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private var loadColumn: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(Fmt.weight(set.weightLb))
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                Text("×")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("\(set.reps)")
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                if set.spottedReps > 0 {
+                    Text("+\(set.spottedReps)")
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Theme.warning)
+                }
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            Text((set.exercise == .benchPress ? "" : "\(set.exercise.shortName) · ")
+                 + (showsDate ? "\(Fmt.shortDay(set.date)) · \(SetFormat.time(set.date))" : SetFormat.time(set.date)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+    }
+
+    private func bestMCV(_ m: SetVelocityMetrics) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(Fmt.mcv(m.best))
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .monospacedDigit()
+            Text("m/s").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    @ViewBuilder
+    private func lossPill(_ m: SetVelocityMetrics) -> some View {
+        if let loss = m.velocityLoss {
+            Pill(text: "−\(Fmt.percent(loss))", color: velocityLossColor(loss, threshold: m.threshold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }

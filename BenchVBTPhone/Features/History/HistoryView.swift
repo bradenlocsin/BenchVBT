@@ -171,11 +171,11 @@ private struct HistoryDayHeader: View {
     let day: WorkoutDay
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        AdaptiveStack(alignment: .firstTextBaseline, verticalSpacing: 2) {
             Text(Fmt.relativeDay(day.day))
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Color.primary)
-            Spacer()
+            Spacer(minLength: 8)
             Text(summary)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)

@@ -182,11 +182,11 @@ private struct BodyHeroCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
+                AdaptiveStack(verticalSpacing: 4) {
                     Label("BODY WEIGHT", systemImage: "scalemass.fill")
                         .font(.eyebrow)
                         .foregroundStyle(Theme.accent)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Text(Fmt.relativeDay(latest.date)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -194,11 +194,13 @@ private struct BodyHeroCard: View {
                         .heroNumberFont()
                         .foregroundStyle(Theme.accentGradient)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
                     Text("lb").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 Divider()
-                HStack(alignment: .top) {
+                AdaptiveStack(alignment: .top, verticalSpacing: 12) {
                     StatTile(title: "7-day avg", value: BodyWeightMath.average(entries).map(BodyFmt.lb) ?? "—", unit: "lb")
                     StatTile(title: "vs 7 days", value: change(7), unit: "lb", tint: .primary)
                     StatTile(title: "vs 30 days", value: change(30), unit: "lb", tint: .primary)
@@ -216,6 +218,8 @@ private struct BodyHeroCard: View {
 private struct BodyChartCard: View {
     let entries: [BodyWeightEntry]
     @Binding var range: BodyRange
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private var visible: [BodyWeightEntry] {
         let cutoff = Calendar.current.date(byAdding: .day, value: -range.days, to: .now) ?? .distantPast
@@ -225,18 +229,18 @@ private struct BodyChartCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
+                AdaptiveStack(verticalSpacing: 10) {
                     Text("Trend").font(.headline)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Picker("Range", selection: $range) {
                         ForEach(BodyRange.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 150)
+                    .frame(width: large ? nil : 150)
                 }
                 if visible.count >= 2 {
                     chart
-                    HStack(spacing: 14) {
+                    AdaptiveStack(spacing: 14, verticalSpacing: 6) {
                         legend(color: Theme.accent, text: "7-day average", line: true)
                         legend(color: .secondary, text: "Daily reading", line: false)
                     }
@@ -270,17 +274,18 @@ private struct BodyChartCard: View {
         }
         .chartYScale(domain: lo...hi)
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: large ? 3 : 4)) { _ in
                 AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
                 AxisValueLabel()
             }
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+            // Huge date labels collide at accessibility sizes; two endpoints-ish labels are enough.
+            AxisMarks(values: .automatic(desiredCount: large ? 2 : 4)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day(), collisionResolution: .greedy)
             }
         }
-        .frame(height: 200)
+        .frame(height: large ? 280 : 200)
     }
 
     private func legend(color: Color, text: String, line: Bool) -> some View {
@@ -303,6 +308,7 @@ struct BodyStrengthCard: View {
         var value: Double { oneRepMax / bodyweight }
     }
     let ratio: Ratio
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Rough bench standards relative to body weight (adult male lifters).
     private let marks: [(label: String, x: Double)] = [("Novice", 0.75), ("Intermediate", 1.25), ("Advanced", 1.5), ("Elite", 2.0)]
@@ -313,13 +319,25 @@ struct BodyStrengthCard: View {
                 Label("RELATIVE STRENGTH", systemImage: "figure.strengthtraining.traditional")
                     .font(.eyebrow)
                     .foregroundStyle(Theme.accent)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                AdaptiveStack(alignment: .firstTextBaseline, spacing: 4, verticalSpacing: 0) {
                     Text(String(format: "%.2f", ratio.value))
                         .font(.statNumber.weight(.heavy))
                         .monospacedDigit()
+                        .lineLimit(1)
                     Text("× body weight").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 scale
+                if dynamicTypeSize.isAccessibilitySize {
+                    // Tick labels under the bar would overlap at this size; list the standards instead.
+                    FlowLayout(spacing: 12, lineSpacing: 4) {
+                        ForEach(marks, id: \.label) { m in
+                            Text("\(m.label) \(String(format: "%g", m.x))×")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                }
                 Text("Est. 1RM \(Fmt.weight(ratio.oneRepMax.rounded())) lb from your \(ratio.source) ÷ \(BodyFmt.lb(ratio.bodyweight)) lb body weight.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -340,7 +358,9 @@ struct BodyStrengthCard: View {
                 ForEach(marks, id: \.label) { m in
                     VStack(spacing: 4) {
                         Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 1.5, height: 12)
-                        Text(m.label).scaledSystemFont(size: 9, weight: .medium, relativeTo: .caption2).foregroundStyle(.secondary).fixedSize()
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text(m.label).scaledSystemFont(size: 9, weight: .medium, relativeTo: .caption2).foregroundStyle(.secondary).fixedSize()
+                        }
                     }
                     .position(x: x(m.x), y: 18)
                 }
@@ -352,7 +372,7 @@ struct BodyStrengthCard: View {
                     .position(x: x(ratio.value), y: 4)
             }
         }
-        .frame(height: 36)
+        .frame(height: dynamicTypeSize.isAccessibilitySize ? 24 : 36)
         .padding(.horizontal, 6)
     }
 }

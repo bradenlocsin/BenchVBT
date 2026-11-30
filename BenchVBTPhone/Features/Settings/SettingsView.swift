@@ -64,7 +64,8 @@ struct SettingsView: View {
             }
             .padding(.vertical, 4)
 
-            HStack(spacing: 6) {
+            // Wraps onto extra lines at large text sizes instead of truncating each chip to "P…".
+            FlowLayout(spacing: 6, lineSpacing: 6) {
                 statusChip("Paired", on: sync.isPaired)
                 statusChip("App installed", on: sync.isWatchAppInstalled)
                 statusChip("Reachable", on: sync.isReachable)

@@ -180,12 +180,18 @@ struct StatTile: View {
     var unit: String? = nil
     var caption: String? = nil
     var tint: Color = .primary
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // At accessibility sizes callers stack tiles vertically; keep the label on one line
+        // (shrinking rather than breaking mid-word) and let the caption wrap instead of truncating.
+        let large = dynamicTypeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 4) {
             Text(title.uppercased())
                 .font(.eyebrow)
                 .foregroundStyle(.secondary)
+                .lineLimit(large ? 1 : nil)
+                .minimumScaleFactor(large ? 0.6 : 1)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(.statNumber)
@@ -199,7 +205,7 @@ struct StatTile: View {
                 }
             }
             if let caption {
-                Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(large ? nil : 1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

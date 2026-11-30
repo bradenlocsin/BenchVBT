@@ -8,6 +8,9 @@ struct DashboardHeroCard: View {
     let session: WorkoutDay
     /// Best estimated 1RM for the top set's lift, from this session.
     var estimate: E1RMEstimate? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Accessibility text sizes stack the card's side-by-side halves.
+    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private var isToday: Bool { Calendar.current.isDateInToday(session.day) }
 
@@ -21,7 +24,7 @@ struct DashboardHeroCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
+                AdaptiveStack(verticalSpacing: 4) {
                     Label(isToday ? "TODAY'S SESSION" : "LAST SESSION · \(Fmt.relativeDay(session.day).uppercased())",
                           systemImage: isToday ? "flame.fill" : "clock.arrow.circlepath")
                         .font(.eyebrow)
@@ -34,7 +37,7 @@ struct DashboardHeroCard: View {
                     }
                 }
 
-                HStack(alignment: .bottom) {
+                AdaptiveStack(alignment: .bottom, verticalSpacing: 16) {
                     if let best = session.bestMCV {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(fastestLabel)
@@ -50,9 +53,15 @@ struct DashboardHeroCard: View {
                                     .font(.system(.title3, design: .rounded, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             let zone = VelocityZone(mcv: best)
                             Pill(text: zone.name, color: zone.color, systemImage: "bolt.fill")
+                                .lineLimit(1)
+                                .fixedSize()
                         }
+                        // The headline speed keeps its width; the top-set caption wraps instead.
+                        .layoutPriority(1)
                     } else {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Logged manually")
@@ -63,20 +72,31 @@ struct DashboardHeroCard: View {
                                 .monospacedDigit()
                             Pill(text: "No velocity data", color: .secondary, systemImage: "pencil")
                         }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                     }
-                    Spacer(minLength: 12)
+                    Spacer(minLength: large ? 0 : 12)
                     if let top = session.topSet {
-                        VStack(alignment: .trailing, spacing: 4) {
+                        VStack(alignment: large ? .leading : .trailing, spacing: 4) {
                             Text("TOP SET").font(.eyebrow).foregroundStyle(.secondary)
                             Text(SetFormat.load(top))
                                 .font(.system(.title2, design: .rounded, weight: .bold))
                                 .monospacedDigit()
                             if let estimate {
-                                Text(estimate.isLowerBound ? "Est. 1RM \(E1RMFormat.value(estimate)) lb"
-                                                           : "Est. 1RM \(E1RMFormat.range(estimate)) lb")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
+                                // Labelled per set so it doesn't read as a contradiction of the
+                                // lift-wide "Likely …" range on Trends. The number gets its own
+                                // line so a range never breaks across lines.
+                                VStack(alignment: large ? .leading : .trailing, spacing: 0) {
+                                    Text("This set: est. 1RM")
+                                    Text(estimate.isLowerBound ? "\(E1RMFormat.value(estimate)) lb"
+                                                               : "\(E1RMFormat.range(estimate)) lb")
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                         .padding(.bottom, 4)
@@ -85,7 +105,7 @@ struct DashboardHeroCard: View {
 
                 Divider()
 
-                HStack(spacing: 12) {
+                AdaptiveStack(spacing: 12) {
                     StatTile(title: "Sets", value: "\(session.sets.count)")
                     StatTile(title: "Reps", value: "\(session.totalReps)")
                     StatTile(title: "Volume", value: SetFormat.compactVolume(session.volumeLb), unit: "lb")
@@ -101,24 +121,29 @@ struct DashboardHeroCard: View {
 struct DashboardLatestSetCard: View {
     let set: BenchSet
     let threshold: Double
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         let m = SetVelocityMetrics(set: set, fallbackThreshold: threshold)
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
+                AdaptiveStack(alignment: .top, verticalSpacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("LATEST SET").font(.eyebrow).foregroundStyle(.secondary)
                         Text(SetFormat.load(set))
                             .font(.system(.title2, design: .rounded, weight: .bold))
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
+                    Spacer(minLength: large ? 0 : nil)
                     if let loss = m.velocityLoss {
-                        VStack(alignment: .trailing, spacing: 4) {
+                        VStack(alignment: large ? .leading : .trailing, spacing: 4) {
                             Text("VELOCITY LOSS").font(.eyebrow).foregroundStyle(.secondary)
                             Text(Fmt.percent(loss))
                                 .font(.statNumber)
@@ -128,6 +153,7 @@ struct DashboardLatestSetCard: View {
                             Text(m.crossedThreshold ? "Hit your \(Fmt.percent(m.threshold)) target" : "Target \(Fmt.percent(m.threshold))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -135,11 +161,11 @@ struct DashboardLatestSetCard: View {
                 SetRepChart(mcvs: m.mcvs, rackLine: m.rackLine, height: 150)
                     .id(set.uuid)
 
-                HStack {
+                AdaptiveStack(verticalSpacing: 8) {
                     if let rack = m.rackLine {
                         SetRackLineLegend(rackLine: rack, threshold: m.threshold)
                     }
-                    Spacer()
+                    Spacer(minLength: large ? 0 : nil)
                     HStack(spacing: 3) {
                         Text("Details")
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold))
@@ -175,12 +201,12 @@ struct DashboardWeekCard: View {
         let (this, last, range) = totals()
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
+                AdaptiveStack(alignment: .firstTextBaseline, verticalSpacing: 2) {
                     Text("This week").font(.headline)
-                    Spacer()
+                    Spacer(minLength: 0)
                     Text(range).font(.caption).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 12) {
+                AdaptiveStack(spacing: 12) {
                     StatTile(title: "Sessions", value: "\(this.sessions)")
                     StatTile(title: "Reps", value: "\(this.reps)")
                     StatTile(title: "Volume", value: SetFormat.compactVolume(this.volume), unit: "lb")

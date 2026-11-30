@@ -14,18 +14,26 @@ struct TrendsStrengthHeroCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 6) {
-                    Text("ESTIMATED 1RM")
-                        .font(.eyebrow)
-                        .foregroundStyle(.secondary)
-                    if !exercise.hasPublishedMVT {
-                        Pill(text: "Beta", color: Theme.warning)
+                AdaptiveStack(spacing: 6, verticalSpacing: 8) {
+                    HStack(spacing: 6) {
+                        Text("ESTIMATED 1RM")
+                            .font(.eyebrow)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        if !exercise.hasPublishedMVT {
+                            Pill(text: "Beta", color: Theme.warning)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     if let delta = model.delta {
                         Pill(text: "\(TrendsFormat.signedInt(delta)) lb vs 4 wks ago",
                              color: deltaColor(delta),
                              systemImage: delta >= 0.5 ? "arrow.up.right" : delta <= -0.5 ? "arrow.down.right" : "equal")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
 
@@ -50,6 +58,8 @@ struct TrendsStrengthHeroCard: View {
                         .font(.heroNumber)
                         .foregroundStyle(Theme.accentGradient)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
                     Text("lb")
                         .font(.title3.weight(.semibold))
@@ -68,7 +78,7 @@ struct TrendsStrengthHeroCard: View {
 
             Divider()
 
-            HStack(alignment: .top, spacing: 12) {
+            AdaptiveStack(alignment: .top, spacing: 12, verticalSpacing: 14) {
                 StatTile(title: "Reps + speed",
                          value: model.breakdown.reps.map(E1RMFormat.value) ?? "—",
                          unit: "lb",

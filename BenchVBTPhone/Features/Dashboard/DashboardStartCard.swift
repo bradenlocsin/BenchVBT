@@ -7,6 +7,7 @@ import VBTCore
 struct DashboardStartCard: View {
     @Environment(PhoneSync.self) private var sync
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
     @AppStorage("start.exercise") private var exerciseRaw = Exercise.benchPress.rawValue
     /// Remembered per lift (bench keeps the original key).
@@ -46,7 +47,7 @@ struct DashboardStartCard: View {
     private var startCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
+                AdaptiveStack(verticalSpacing: 6) {
                     Label("NEXT SET", systemImage: "applewatch")
                         .font(.eyebrow)
                         .foregroundStyle(Theme.accent)
@@ -64,7 +65,7 @@ struct DashboardStartCard: View {
                         .font(.caption.weight(.semibold))
                     }
                     .tint(.primary)
-                    Spacer()
+                    Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 0 : nil)
                     Text(exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))%" : "Speed only")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -77,10 +78,15 @@ struct DashboardStartCard: View {
                         Text(Fmt.weight(weight))
                             .heroNumberFont()
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
                             .contentTransition(.numericText())
                             .animation(.snappy(duration: 0.2), value: weight)
                         Text("lb").font(.title3.weight(.semibold)).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
+                    .layoutPriority(1)
                     Spacer(minLength: 0)
                     stepper("plus") { setWeight(min(995, weight + 5)) }
                 }
