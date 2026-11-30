@@ -47,6 +47,87 @@ struct SyncRulesTests {
         #expect(back == t)
     }
 
+    @Test func echoedDeletionsKeepTheirFirstDateAndAgeOut() {
+        let id = UUID()
+        var t = Tombstones()
+        t.record([id], at: t0)
+        // The other device sends it back on every full-history resend, without a date (old build)…
+        t.record([id], at: t0.addingTimeInterval(100 * 24 * 3600))
+        // …or with a later one.
+        t.record([id], dates: [t0.addingTimeInterval(3600)], at: t0.addingTimeInterval(170 * 24 * 3600))
+        #expect(t.dates(for: [id]) == [t0])
+        t.prune(now: t0.addingTimeInterval(Tombstones.maxAge + 1))
+        #expect(!t.contains(id))
+    }
+
+    @Test func receivedDeletionsKeepTheSendersDate() {
+        let a = UUID(), b = UUID()
+        let now = t0.addingTimeInterval(10 * 24 * 3600)
+        var t = Tombstones()
+        t.record([a, b], dates: [t0, now.addingTimeInterval(3600)], at: now)
+        // b's date is in our future (clock skew): clamped to now.
+        #expect(t.dates(for: [a, b]) == [t0, now])
+        // Dates that don't line up are ignored rather than misapplied.
+        let c = UUID()
+        t.record([c], dates: [t0, t0], at: now)
+        #expect(t.dates(for: [c]) == [now])
+    }
+
+    @Test func deletionMessagesCarryDatesAndAcceptPlainIDs() throws {
+        let ids = [UUID(), UUID()]
+        let dates = [t0, t0.addingTimeInterval(60)]
+        let info = SyncProtocol.deletionInfo(ids: ids, dates: dates)
+        let got = try #require(SyncProtocol.deletions(in: info))
+        #expect(got.ids == ids)
+        #expect(got.dates == dates)
+        // An older build sends only the ids.
+        let plain: [String: Any] = [SyncProtocol.deletedKey: try #require(SyncProtocol.encode(ids))]
+        let old = try #require(SyncProtocol.deletions(in: plain))
+        #expect(old.ids == ids)
+        #expect(old.dates == nil)
+        #expect(SyncProtocol.deletions(in: [:]) == nil)
+    }
+
+    // MARK: Last rep was max
+
+    @Test func lastRepWasMaxNewerEditWins() {
+        let r = LastRepWasMaxSync.merge(local: true, localEditedAt: t0,
+                                        incoming: false, incomingEditedAt: t0.addingTimeInterval(1))
+        #expect(r.value == false && r.editedAt == t0.addingTimeInterval(1))
+        let k = LastRepWasMaxSync.merge(local: true, localEditedAt: t0,
+                                        incoming: false, incomingEditedAt: t0.addingTimeInterval(-1))
+        #expect(k.value == true && k.editedAt == t0)
+        let tie = LastRepWasMaxSync.merge(local: true, localEditedAt: t0, incoming: false, incomingEditedAt: t0)
+        #expect(tie.value == true)
+    }
+
+    @Test func lastRepWasMaxUntimedCopyNeverOverridesAnEdit() {
+        // The watch's resend (never edited there) must not clear the phone's edit.
+        let r = LastRepWasMaxSync.merge(local: true, localEditedAt: t0, incoming: false, incomingEditedAt: nil)
+        #expect(r.value == true && r.editedAt == t0)
+        // Nobody edited it: take the incoming copy.
+        let n = LastRepWasMaxSync.merge(local: false, localEditedAt: nil, incoming: true, incomingEditedAt: nil)
+        #expect(n.value == true && n.editedAt == nil)
+        // An edit reaching a device that never had one applies.
+        let e = LastRepWasMaxSync.merge(local: false, localEditedAt: nil, incoming: true, incomingEditedAt: t0)
+        #expect(e.value == true && e.editedAt == t0)
+    }
+
+    @Test func lastRepWasMaxUnknownKeepsLocal() throws {
+        let r = LastRepWasMaxSync.merge(local: true, localEditedAt: nil, incoming: nil, incomingEditedAt: nil)
+        #expect(r.value == true)
+        // A record from an older build decodes as "unknown", not false.
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","date":"2026-11-27T14:58:51Z","weightLb":90,"reps":8}"#
+        let rec = try #require(SyncProtocol.decode(SetRecord.self, from: Data(old.utf8)))
+        #expect(rec.lastRepWasMaxIfKnown == nil)
+        #expect(rec.lastRepWasMaxEditedAt == nil)
+        // The edit time round-trips.
+        let edited = SetRecord(date: t0, weightLb: 225, reps: 3, lastRepWasMax: true, lastRepWasMaxEditedAt: t0)
+        let back = try #require(SyncProtocol.encode(edited).flatMap { SyncProtocol.decode(SetRecord.self, from: $0) })
+        #expect(back.lastRepWasMaxIfKnown == true)
+        #expect(back.lastRepWasMaxEditedAt == t0)
+    }
+
     // MARK: Threshold
 
     @Test func newerThresholdWins() {

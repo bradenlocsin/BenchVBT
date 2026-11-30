@@ -32,6 +32,9 @@ final class BenchSet {
     /// "Last rep was all I had": the set ended at true failure. Teaches the 1RM estimate your
     /// own near-failure speed. Added in v1.3; the default lets existing stores migrate.
     var lastRepWasMax: Bool = false
+    /// When `lastRepWasMax` was last changed by hand; the newer edit wins when the watch's and
+    /// phone's copies are merged (see `LastRepWasMaxSync`). Added in v1.3.1; nil = never edited.
+    var lastRepWasMaxEditedAt: Date? = nil
 
     init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
          repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
@@ -59,6 +62,7 @@ final class BenchSet {
                   velocityLossPercent: r.velocityLossPercent, thresholdPercent: r.thresholdPercent,
                   isManualEntry: r.isManualEntry, spottedReps: r.spottedReps, exercise: r.exercise,
                   lastRepWasMax: r.lastRepWasMax)
+        lastRepWasMaxEditedAt = r.lastRepWasMaxEditedAt
     }
 
     func update(from r: SetRecord) {
@@ -68,7 +72,19 @@ final class BenchSet {
         thresholdPercent = r.thresholdPercent; isManualEntry = r.isManualEntry
         spottedReps = r.spottedReps
         exerciseRaw = r.exercise.rawValue
-        lastRepWasMax = r.lastRepWasMax
+        // Not a plain overwrite: a resent copy (or one from an older build) must not undo an
+        // edit made here that it hasn't seen yet.
+        let merged = LastRepWasMaxSync.merge(local: lastRepWasMax, localEditedAt: lastRepWasMaxEditedAt,
+                                             incoming: r.lastRepWasMaxIfKnown,
+                                             incomingEditedAt: r.lastRepWasMaxEditedAt)
+        if merged.value != lastRepWasMax { lastRepWasMax = merged.value }
+        if merged.editedAt != lastRepWasMaxEditedAt { lastRepWasMaxEditedAt = merged.editedAt }
+    }
+
+    /// The user changed "last rep was all I had" on this device.
+    func setLastRepWasMax(_ on: Bool, at date: Date = .now) {
+        lastRepWasMax = on
+        lastRepWasMaxEditedAt = date
     }
 
     var record: SetRecord {
@@ -76,7 +92,7 @@ final class BenchSet {
                   repPeakVelocities: repPeakVelocities, repDurations: repDurations, bestMCV: bestMCV,
                   velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
                   isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise,
-                  lastRepWasMax: lastRepWasMax)
+                  lastRepWasMax: lastRepWasMax, lastRepWasMaxEditedAt: lastRepWasMaxEditedAt)
     }
 
     var exercise: Exercise { Exercise(stored: exerciseRaw) }
@@ -118,11 +134,13 @@ extension ModelContext {
         return records.count
     }
 
-    /// Deletes sets by `uuid` and remembers them as deleted (see `upsert`).
+    /// Deletes sets by `uuid` and remembers them as deleted (see `upsert`). `dates` are when
+    /// the other device deleted them (same order), if it said; a deletion already remembered
+    /// keeps its first date so it can still age out.
     @MainActor
-    func deleteSets(withIDs ids: [UUID]) {
+    func deleteSets(withIDs ids: [UUID], deletedAt dates: [Date]? = nil) {
         guard !ids.isEmpty else { return }
-        TombstoneStore.record(ids)
+        TombstoneStore.record(ids, dates: dates)
         let wanted = Set(ids)
         for s in (try? fetch(FetchDescriptor<BenchSet>())) ?? [] where wanted.contains(s.uuid) {
             delete(s)

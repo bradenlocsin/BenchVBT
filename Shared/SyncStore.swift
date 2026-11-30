@@ -19,9 +19,9 @@ enum TombstoneStore {
         if let data = try? JSONEncoder().encode(t) { UserDefaults.standard.set(data, forKey: key) }
     }
 
-    static func record(_ ids: [UUID], sent: Bool = true) {
+    static func record(_ ids: [UUID], dates: [Date]? = nil, sent: Bool = true) {
         guard !ids.isEmpty else { return }
-        update { $0.record(ids, sent: sent) }
+        update { $0.record(ids, dates: dates, sent: sent) }
     }
 
     /// Deletions that couldn't be sent while the session was inactive; marks them sent.
@@ -29,6 +29,40 @@ enum TombstoneStore {
         var out: [UUID] = []
         update { out = $0.takeUnsent() }
         return out
+    }
+
+    /// Message fields deleting `ids`, with the dates remembered for them.
+    static func info(for ids: [UUID]) -> [String: Any] {
+        SyncProtocol.deletionInfo(ids: ids, dates: current.dates(for: ids))
+    }
+
+    /// Message fields carrying every remembered deletion (empty if none).
+    static var allInfo: [String: Any] {
+        let t = current
+        let ids = Array(t.ids)
+        return SyncProtocol.deletionInfo(ids: ids, dates: t.dates(for: ids))
+    }
+}
+
+/// Sets edited on this device whose edit couldn't be sent yet (the session wasn't active),
+/// by `uuid`. Sent once it activates.
+@MainActor
+enum PendingEditStore {
+    private static let key = "sync.unsentEdits.v1"
+
+    static var ids: Set<UUID> {
+        Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
+    static func add(_ new: [UUID]) {
+        guard !new.isEmpty else { return }
+        UserDefaults.standard.set(ids.union(new).map(\.uuidString), forKey: key)
+    }
+
+    /// Hands back the pending edits and forgets them.
+    static func take() -> Set<UUID> {
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        return ids
     }
 }
 

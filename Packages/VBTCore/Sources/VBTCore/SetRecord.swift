@@ -26,16 +26,28 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     /// Logged by hand (no velocity data).
     public var isManualEntry: Bool
     /// The lifter said the last clean rep was all they had (true failure / tested max). Teaches
-    /// the 1RM estimator your own near-failure speed.
-    public var lastRepWasMax: Bool
+    /// the 1RM estimator your own near-failure speed. nil when the sender didn't say (a record
+    /// from an older build): the receiver keeps what it has. See `LastRepWasMaxSync`.
+    public var lastRepWasMaxIfKnown: Bool?
+    /// When "last rep was all I had" was last changed by hand (on the phone). nil if never, or
+    /// from an older build. The newer edit wins when copies are merged.
+    public var lastRepWasMaxEditedAt: Date?
+
+    /// "Last rep was all I had", false when unknown.
+    public var lastRepWasMax: Bool {
+        get { lastRepWasMaxIfKnown ?? false }
+        set { lastRepWasMaxIfKnown = newValue }
+    }
 
     public init(id: UUID = UUID(), date: Date, weightLb: Double, reps: Int,
                 repMCVs: [Double] = [], repPeakVelocities: [Double] = [], repDurations: [Double] = [],
                 bestMCV: Double? = nil, velocityLossPercent: Double? = nil,
                 thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
-                exercise: Exercise = .benchPress, lastRepWasMax: Bool = false) {
+                exercise: Exercise = .benchPress, lastRepWasMax: Bool? = false,
+                lastRepWasMaxEditedAt: Date? = nil) {
         self.id = id
-        self.lastRepWasMax = lastRepWasMax
+        self.lastRepWasMaxIfKnown = lastRepWasMax
+        self.lastRepWasMaxEditedAt = lastRepWasMaxEditedAt
         self.exercise = exercise
         self.spottedReps = spottedReps
         self.date = date
@@ -52,7 +64,8 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
-        case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry, lastRepWasMax
+        case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
+        case lastRepWasMaxIfKnown = "lastRepWasMax", lastRepWasMaxEditedAt
     }
 
     /// Tolerates records from older builds (no `spottedReps`, `lastRepWasMax`).
@@ -71,7 +84,9 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         velocityLossPercent = try c.decodeIfPresent(Double.self, forKey: .velocityLossPercent)
         thresholdPercent = try c.decodeIfPresent(Double.self, forKey: .thresholdPercent)
         isManualEntry = try c.decodeIfPresent(Bool.self, forKey: .isManualEntry) ?? false
-        lastRepWasMax = try c.decodeIfPresent(Bool.self, forKey: .lastRepWasMax) ?? false
+        // Missing means "not said", not false: it must not clear a value set on the phone.
+        lastRepWasMaxIfKnown = try c.decodeIfPresent(Bool.self, forKey: .lastRepWasMaxIfKnown)
+        lastRepWasMaxEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastRepWasMaxEditedAt)
     }
 
     /// Clean + spotted reps — every rep the bar went up.
@@ -120,6 +135,9 @@ public enum SyncProtocol {
     /// [UUID] JSON — delete by id (and never accept that id again). Also sent alongside a
     /// full-history request or resend, carrying every deletion the sender remembers.
     public static let deletedKey = "deletedIDs"
+    /// [Date] JSON — when each of `deletedKey`'s sets was deleted, in the same order, so the
+    /// receiver remembers the original date rather than restamping it. Missing from older builds.
+    public static let deletedAtKey = "deletedAt"
     /// Bool — phone asks the watch to resend its full history.
     public static let requestAllKey = "requestAll"
     /// Double — velocity-loss threshold %, either direction (application context).
@@ -157,6 +175,22 @@ public enum SyncProtocol {
         d.dateDecodingStrategy = .iso8601
         return d
     }()
+
+    /// The message fields for deleting `ids`, deleted at `dates` (same order).
+    public static func deletionInfo(ids: [UUID], dates: [Date]) -> [String: Any] {
+        guard !ids.isEmpty, let idData = encode(ids) else { return [:] }
+        var info: [String: Any] = [deletedKey: idData]
+        if dates.count == ids.count, let dateData = encode(dates) { info[deletedAtKey] = dateData }
+        return info
+    }
+
+    /// The deletions in a received message. `dates` is nil when the sender didn't include them
+    /// (older build) or they don't line up with the ids.
+    public static func deletions(in info: [String: Any]) -> (ids: [UUID], dates: [Date]?)? {
+        guard let data = info[deletedKey] as? Data, let ids = decode([UUID].self, from: data) else { return nil }
+        let dates = (info[deletedAtKey] as? Data).flatMap { decode([Date].self, from: $0) }
+        return (ids, dates?.count == ids.count ? dates : nil)
+    }
 
     public static func encode<T: Encodable>(_ value: T) -> Data? { try? encoder.encode(value) }
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? { try? decoder.decode(type, from: data) }
