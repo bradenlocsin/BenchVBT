@@ -234,13 +234,17 @@ enum TrendsFormat {
 }
 
 /// `-scrollTo <id>` launch argument (debug builds only) for screenshots of lower cards.
+@MainActor
 enum TrendsDebug {
     static func scroll(_ proxy: ScrollViewProxy) {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count else { return }
         let target = args[i + 1]
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { proxy.scrollTo(target, anchor: .top) }
+        Task {
+            try? await Task.sleep(for: .seconds(0.4))
+            proxy.scrollTo(target, anchor: .top)
+        }
         #endif
     }
 }

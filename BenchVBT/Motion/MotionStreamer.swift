@@ -53,7 +53,9 @@ final class BatchedMotionStreamer: MotionStreamer {
     func start(onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
                onRaw: @escaping @Sendable ([RawAccelFrame]) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void) {
-        let manager = self.manager
+        // CMBatchedSensorManager isn't marked Sendable, but its update sequences are meant to be
+        // consumed from another task while `stop()` ends them, which is all we do with it there.
+        nonisolated(unsafe) let manager = self.manager
         tasks.append(Task.detached(priority: .userInitiated) {
             do {
                 for try await batch in manager.deviceMotionUpdates() {
@@ -109,28 +111,33 @@ final class LegacyMotionStreamer: MotionStreamer {
             return
         }
         manager.deviceMotionUpdateInterval = 1.0 / 100
-        var buffer: [MotionFrame] = []
-        buffer.reserveCapacity(10)
-        // The handler runs on a serial queue, so `buffer` is only touched from one thread.
+        let buffer = QueueConfinedFrames()
+        buffer.frames.reserveCapacity(10)
         manager.startDeviceMotionUpdates(to: queue) { motion, error in
             if let error { onFailure(error); return }
             guard let m = motion else { return }
-            buffer.append(MotionFrame(t: m.timestamp, userAcceleration: m.userAcceleration.vec, gravity: m.gravity.vec,
-                                      rotationRate: m.rotationRate.vec))
-            if buffer.count >= 10 { // deliver ~10 Hz
-                onMotion(buffer)
-                buffer.removeAll(keepingCapacity: true)
+            buffer.frames.append(MotionFrame(t: m.timestamp, userAcceleration: m.userAcceleration.vec,
+                                             gravity: m.gravity.vec, rotationRate: m.rotationRate.vec))
+            if buffer.frames.count >= 10 { // deliver ~10 Hz
+                onMotion(buffer.frames)
+                buffer.frames.removeAll(keepingCapacity: true)
             }
         }
         flushRemainder = {
-            guard !buffer.isEmpty else { return }
-            onMotion(buffer)
-            buffer.removeAll()
+            guard !buffer.frames.isEmpty else { return }
+            onMotion(buffer.frames)
+            buffer.frames.removeAll()
         }
     }
 
+    /// Frames waiting to be delivered. Only touched by operations on `queue`, which is serial,
+    /// so it never needs a lock; the box only exists so the flush closure can be `@Sendable`.
+    private final class QueueConfinedFrames: @unchecked Sendable {
+        var frames: [MotionFrame] = []
+    }
+
     /// Delivers the last partial batch (up to 9 frames, ~90 ms) on the stream's queue.
-    private var flushRemainder: (() -> Void)?
+    private var flushRemainder: (@Sendable () -> Void)?
 
     func stop() {
         manager.stopDeviceMotionUpdates()
