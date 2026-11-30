@@ -41,38 +41,55 @@ extension Exercise {
 public struct FailureVelocity: Sendable, Equatable {
     /// Mean concentric velocity of a rep you couldn't have followed with another, m/s.
     public var velocity: Double
-    /// Sets that looked like they ended near failure.
+    /// Sets that showed they ended at or very near failure.
     public var grinderSets: Int
     /// true = learned from your own sets, false = the lift's default.
     public var isPersonal: Bool
+    /// Learned from sets you marked "last rep was all I had", not just inferred from slowdown.
+    /// Only then is an estimate's range narrowed for having a personal failure speed.
+    public var isConfirmed: Bool
 
     /// Grinder sets needed before your own speed replaces the default.
     public static let setsNeeded = 3
+    /// Velocity loss (best rep to last rep) that counts as failure evidence without the toggle.
+    /// Deliberately well above the 20–40% loss targets people end sets at with reps still left,
+    /// so a set stopped on target can't teach a failure speed. One conservative value for every
+    /// lift rather than a per-lift number the research doc doesn't give.
+    public static let failureLossPercent = 50.0
+    /// A learned speed above this multiple of the default is treated as a misread, not a fact.
+    public static let maxRatioToDefault = 1.5
 
-    public init(velocity: Double, grinderSets: Int, isPersonal: Bool) {
+    public init(velocity: Double, grinderSets: Int, isPersonal: Bool, isConfirmed: Bool = false) {
         self.velocity = velocity
         self.grinderSets = grinderSets
         self.isPersonal = isPersonal
+        self.isConfirmed = isConfirmed
     }
 
-    /// A set "ended near failure" if you said so, a spotter had to help, or bar speed fell by at
-    /// least 30% over 3+ reps.
+    /// A set "ended at failure" if you said so, a spotter had to help, or bar speed fell by at
+    /// least `failureLossPercent` over 3+ reps.
     public static func isGrinder(_ s: SetRecord) -> Bool {
         guard !s.isManualEntry, s.reps >= 1, s.cleanMCVs.last != nil else { return false }
         if s.lastRepWasMax || s.spottedReps > 0 { return true }
         guard s.reps >= 3, let loss = s.velocityLossPercent ?? s.cleanMCVs.max().flatMap({ best in
             s.cleanMCVs.last.map { VelocityLoss.percent(best: best, current: $0) } }) else { return false }
-        return loss >= 30
+        return loss >= failureLossPercent
     }
 
-    /// Median of the three slowest last reps among grinder sets (one misread rep can't set it),
-    /// or `fallback` until there are `setsNeeded` of them.
+    /// Median of the three slowest last reps (one misread rep can't set it), or `fallback` until
+    /// there are `setsNeeded` grinder sets. Once `setsNeeded` of them were marked "all I had",
+    /// only those are used. A result above `maxRatioToDefault` × `fallback` falls back.
     public static func learn(from sets: [SetRecord], fallback: Double) -> FailureVelocity {
-        let lasts = sets.filter(isGrinder).compactMap { $0.cleanMCVs.last }.filter { $0 > 0.02 }.sorted()
-        guard lasts.count >= setsNeeded else {
-            return FailureVelocity(velocity: fallback, grinderSets: lasts.count, isPersonal: false)
+        let grinders = sets.filter(isGrinder)
+        func lastReps(_ s: [SetRecord]) -> [Double] { s.compactMap { $0.cleanMCVs.last }.filter { $0 > 0.02 }.sorted() }
+        let all = lastReps(grinders)
+        let maxed = lastReps(grinders.filter(\.lastRepWasMax))
+        let confirmed = maxed.count >= setsNeeded
+        let lasts = confirmed ? maxed : all
+        guard lasts.count >= setsNeeded, lasts[1] <= fallback * maxRatioToDefault else {
+            return FailureVelocity(velocity: fallback, grinderSets: all.count, isPersonal: false)
         }
-        return FailureVelocity(velocity: lasts[1], grinderSets: lasts.count, isPersonal: true)
+        return FailureVelocity(velocity: lasts[1], grinderSets: all.count, isPersonal: true, isConfirmed: confirmed)
     }
 }
 
@@ -209,7 +226,7 @@ public struct StrengthEstimator: Sendable {
         let total = reps + r
         let e = OneRepMax.epley(weightLb: w, totalReps: total)
         var err = 0.05 + 0.02 * r
-        if !failure.isPersonal { err += 0.02 }
+        if !failure.isConfirmed { err += 0.02 }
         if total > 10 { err += 0.01 * (total - 10) }
         err = min(err, 0.25)
         return (E1RMEstimate(value: e, relativeError: err, sources: [.reps, .velocityRIR], repsInReserve: r), false)
