@@ -19,6 +19,10 @@ Usage
     # Optional: write the matched pairs to a CSV for your own charts.
     python3 scripts/calibrate.py compare ... --out pairs.csv
 
+    # Optional: only count one lift's sets that day (bench, squat, ohp, deadlift, pulldown,
+    # row, curl). Exports from before the exercise column count as bench.
+    python3 scripts/calibrate.py compare ... --exercise bench
+
 Calibration CSV (one row per rep; see Docs/calibration-howto.md):
     set,rep,fps,start_frame,end_frame,travel_cm[,app_rep]
     - fps and travel_cm can be left blank after the first row of a set: they carry down.
@@ -125,12 +129,18 @@ class AppSet:
     rep_mcvs: list[float]
 
 
-def parse_export(lines: Iterable[str], day: str) -> list[AppSet]:
-    """That day's sets from the app's CSV export, oldest first, numbered from 1."""
+def parse_export(lines: Iterable[str], day: str, exercise: str | None = None) -> list[AppSet]:
+    """That day's sets from the app's CSV export, oldest first, numbered from 1.
+
+    Columns are read by name, so older exports (no `exercise` column) still work; their
+    sets count as bench. With `exercise`, only that lift's sets are kept.
+    """
     reader = csv.DictReader(lines)
     picked = []
     for row in reader:
         if not row["date"].startswith(day) or row.get("manual", "false").strip() == "true":
+            continue
+        if exercise is not None and (row.get("exercise") or "bench").strip() != exercise:
             continue
         mcvs = [float(x) for x in row["rep_mcvs"].split(";") if x.strip()]
         picked.append((row["date"], float(row["weight_lb"]), int(row["reps"]), mcvs))
@@ -280,9 +290,10 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     with open(args.calibration, newline="") as f:
         video = parse_calibration(f)
     with open(args.export, newline="") as f:
-        app_sets = parse_export(f, args.date)
+        app_sets = parse_export(f, args.date, args.exercise)
     if not app_sets:
-        print(f"No app sets on {args.date} in {args.export}.", file=sys.stderr)
+        lift = f" {args.exercise}" if args.exercise else ""
+        print(f"No app{lift} sets on {args.date} in {args.export}.", file=sys.stderr)
         return 1
 
     print(f"App sets on {args.date}:")
@@ -344,6 +355,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmp_.add_argument("export")
     cmp_.add_argument("--date", required=True, help="day of the filmed sets, YYYY-MM-DD")
     cmp_.add_argument("--out", help="write matched pairs to this CSV")
+    cmp_.add_argument("--exercise", help="only that lift's sets (e.g. bench, squat, ohp)")
     cmp_.set_defaults(func=_cmd_compare)
     args = parser.parse_args(argv)
     try:

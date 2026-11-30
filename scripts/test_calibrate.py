@@ -33,11 +33,24 @@ set,rep,fps,start_frame,end_frame,travel_cm
 # Set 1 that day is the 09:10 row (rows are out of order on purpose); the manual row
 # and the other day are ignored.
 EXPORT = """\
-date,weight_lb,reps,spotted_reps,best_mcv,first_rep_mcv,velocity_loss_pct,rep_mcvs,manual
-2026-01-02T09:30:00-08:00,185,3,0,0.700,0.700,10.0,0.700;0.650;0.630,false
-2026-01-02T09:10:00-08:00,135,4,0,1.050,1.050,59.0,1.050;0.820;0.580;0.430,false
-2026-01-02T09:20:00-08:00,155,5,0,,,,,true
-2026-01-01T18:00:00-08:00,225,2,0,0.400,0.400,5.0,0.400;0.380,false
+date,exercise,weight_lb,reps,spotted_reps,best_mcv,first_rep_mcv,velocity_loss_pct,rep_mcvs,manual
+2026-01-02T09:30:00-08:00,bench,185,3,0,0.700,0.700,10.0,0.700;0.650;0.630,false
+2026-01-02T09:10:00-08:00,bench,135,4,0,1.050,1.050,59.0,1.050;0.820;0.580;0.430,false
+2026-01-02T09:20:00-08:00,bench,155,5,0,,,,,true
+2026-01-01T18:00:00-08:00,bench,225,2,0,0.400,0.400,5.0,0.400;0.380,false
+"""
+
+# Exports from before the exercise column: same sets, no lift.
+OLD_EXPORT = "\n".join(
+    ",".join(c for i, c in enumerate(line.split(",")) if i != 1) for line in EXPORT.splitlines()
+) + "\n"
+
+# A day with squats between the bench sets.
+MIXED_EXPORT = """\
+date,exercise,weight_lb,reps,spotted_reps,best_mcv,first_rep_mcv,velocity_loss_pct,rep_mcvs,manual
+2026-01-02T09:10:00-08:00,bench,135,4,0,1.050,1.050,59.0,1.050;0.820;0.580;0.430,false
+2026-01-02T09:15:00-08:00,squat,225,5,0,0.600,0.600,20.0,0.600;0.550;0.500;0.490;0.480,false
+2026-01-02T09:30:00-08:00,bench,185,3,0,0.700,0.700,10.0,0.700;0.650;0.630,false
 """
 
 APP_SET_1 = [1.05, 0.82, 0.58, 0.43]
@@ -79,6 +92,21 @@ class ExportTests(unittest.TestCase):
         sets = cal.parse_export(lines(EXPORT), "2026-01-02")
         self.assertEqual([(s.number, s.weight_lb) for s in sets], [(1, 135), (2, 185)])
         self.assertEqual(sets[0].rep_mcvs, APP_SET_1)
+
+    def test_exports_without_exercise_column_still_parse(self):
+        self.assertNotIn("exercise", OLD_EXPORT.splitlines()[0])
+        self.assertEqual(cal.parse_export(lines(OLD_EXPORT), "2026-01-02"),
+                         cal.parse_export(lines(EXPORT), "2026-01-02"))
+        # …and count as bench when filtering by lift.
+        self.assertEqual(len(cal.parse_export(lines(OLD_EXPORT), "2026-01-02", "bench")), 2)
+
+    def test_exercise_filter_renumbers_that_lifts_sets(self):
+        everything = cal.parse_export(lines(MIXED_EXPORT), "2026-01-02")
+        self.assertEqual([s.weight_lb for s in everything], [135, 225, 185])
+        bench = cal.parse_export(lines(MIXED_EXPORT), "2026-01-02", "bench")
+        self.assertEqual([(s.number, s.weight_lb) for s in bench], [(1, 135), (2, 185)])
+        squat = cal.parse_export(lines(MIXED_EXPORT), "2026-01-02", "squat")
+        self.assertEqual([(s.number, s.weight_lb) for s in squat], [(1, 225)])
 
 
 class MatchTests(unittest.TestCase):
