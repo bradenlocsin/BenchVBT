@@ -43,22 +43,29 @@ final class PhoneSync: NSObject {
         WCSession.default.activate()
     }
 
-    /// Ask the watch to resend everything it has (idempotent: sets upsert by id).
+    /// Ask the watch to resend everything it has (idempotent: sets upsert by id). Carries
+    /// every deletion remembered here, so the watch drops those before resending (and a
+    /// deletion still queued behind this request can't be overtaken by the resend).
     func requestFullHistory() {
         let s = WCSession.default
         guard WCSession.isSupported(), s.activationState == .activated, s.isPaired else { return }
+        var request: [String: Any] = [SyncProtocol.requestAllKey: true]
+        let deleted = TombstoneStore.current.ids
+        if !deleted.isEmpty, let data = SyncProtocol.encode(Array(deleted)) { request[SyncProtocol.deletedKey] = data }
+        nonisolated(unsafe) let payload = request
         if s.isReachable {
-            s.sendMessage([SyncProtocol.requestAllKey: true], replyHandler: nil) { _ in
-                s.transferUserInfo([SyncProtocol.requestAllKey: true])
+            s.sendMessage(payload, replyHandler: nil) { _ in
+                WCSession.default.transferUserInfo(payload)
             }
         } else {
-            s.transferUserInfo([SyncProtocol.requestAllKey: true])
+            s.transferUserInfo(payload)
         }
     }
 
-    /// Velocity-loss threshold → watch (latest value wins).
+    /// The user changed the threshold here: tell the watch (newest change wins).
     func pushThreshold(_ percent: Double) {
-        updateContext([SyncProtocol.thresholdKey: percent])
+        guard let payload = ThresholdSettings.localChange(percent) else { return }
+        updateContext(payload)
     }
 
     private func updateContext(_ values: [String: Any]) {
@@ -74,10 +81,12 @@ final class PhoneSync: NSObject {
         startError = nil
         isStarting = true
         // Weight first, so the watch has it when the launch arrives.
-        let values: [String: Any] = [SyncProtocol.startWeightKey: weightLb,
+        var values: [String: Any] = [SyncProtocol.startWeightKey: weightLb,
                                      SyncProtocol.startExerciseKey: exercise.rawValue,
                                      SyncProtocol.startRequestedAtKey: Date.now,
                                      SyncProtocol.thresholdKey: thresholdPercent]
+        // With its time, so a newer change made on the watch isn't overwritten.
+        if let at = ThresholdSettings.updatedAt { values[SyncProtocol.thresholdUpdatedAtKey] = at }
         updateContext(values)
         pendingStart = (values, exercise, weightLb)
         if WCSession.default.isReachable {
@@ -162,12 +171,23 @@ final class PhoneSync: NSObject {
         s.transferUserInfo([SyncProtocol.setsKey: data])
     }
 
-    /// Mirror a phone-side delete to the watch.
+    /// Mirror a phone-side delete to the watch. Remembered here either way, so the watch's
+    /// copy can't come back; held until the session is active if it isn't yet.
     func sendDeletion(_ ids: [UUID]) {
+        guard !ids.isEmpty else { return }
         let s = WCSession.default
-        guard !ids.isEmpty, WCSession.isSupported(), s.activationState == .activated,
-              let data = SyncProtocol.encode(ids) else { return }
-        s.transferUserInfo([SyncProtocol.deletedKey: data])
+        let active = WCSession.isSupported() && s.activationState == .activated
+        TombstoneStore.record(ids, sent: active)
+        if active, let data = SyncProtocol.encode(ids) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+    }
+
+    /// Deletions made before the session came up, and a threshold changed meanwhile.
+    private func flushAfterActivation() {
+        let s = WCSession.default
+        guard WCSession.isSupported(), s.activationState == .activated else { return }
+        let unsent = TombstoneStore.takeUnsent()
+        if !unsent.isEmpty, let data = SyncProtocol.encode(unsent) { s.transferUserInfo([SyncProtocol.deletedKey: data]) }
+        if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
     }
 
     /// The watch started before our weight/lift reached it (cold launch): send them again now
@@ -175,7 +195,7 @@ final class PhoneSync: NSObject {
     private func resendStartIfWrong(_ state: LiveSetState) {
         guard let p = pendingStart else { return }
         let requestedAt = p.values[SyncProtocol.startRequestedAtKey] as? Date ?? .distantPast
-        guard Date.now.timeIntervalSince(requestedAt) < 120 else { pendingStart = nil; return }
+        guard StartRequest.isPending(requestedAt) else { pendingStart = nil; return }
         if abs(state.weightLb - p.weightLb) < 0.1, (state.exercise ?? .benchPress) == p.exercise {
             pendingStart = nil
             return
@@ -201,10 +221,7 @@ final class PhoneSync: NSObject {
     fileprivate func apply(_ info: [String: Any]) {
         if let data = info[SyncProtocol.liveKey] as? Data,
            let state = SyncProtocol.decode(LiveSetState.self, from: data),
-           // The application context keeps the watch's last state: ignore a running set it
-           // never closed (app killed mid-set) and anything older than what we have.
-           !(state.isActive && Date.now.timeIntervalSince(state.sentAt) > 120),
-           state.sentAt >= lastLiveSentAt {
+           LiveStateFilter.accept(state, lastSentAt: lastLiveSentAt) {
             lastLiveSentAt = state.sentAt
             live = state.isActive ? state : nil
             if state.isActive {
@@ -216,6 +233,8 @@ final class PhoneSync: NSObject {
                 endFinished()
             }
         }
+        // The watch's threshold, if changed there more recently than here.
+        ThresholdSettings.applyRemote(info)
         guard let context = container?.mainContext else { return }
         if let data = info[SyncProtocol.deletedKey] as? Data,
            let ids = SyncProtocol.decode([UUID].self, from: data) {
@@ -242,6 +261,7 @@ extension PhoneSync: WCSessionDelegate {
         Task { @MainActor in
             self.refreshState()
             self.apply(context)
+            self.flushAfterActivation()
         }
     }
 

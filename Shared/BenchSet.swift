@@ -89,9 +89,12 @@ final class BenchSet {
 }
 
 extension ModelContext {
-    /// Insert or update sets by `uuid`. Returns how many changed.
+    /// Insert or update sets by `uuid`, skipping any deleted on this device (a late or
+    /// resent copy must not bring a deleted set back). Returns how many were applied.
+    @MainActor
     @discardableResult
-    func upsert(_ records: [SetRecord]) -> Int {
+    func upsert(_ incoming: [SetRecord]) -> Int {
+        let records = TombstoneStore.current.filter(incoming)
         guard !records.isEmpty else { return 0 }
         let existing = (try? fetch(FetchDescriptor<BenchSet>())) ?? []
         var byID = Dictionary(existing.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
@@ -108,8 +111,11 @@ extension ModelContext {
         return records.count
     }
 
+    /// Deletes sets by `uuid` and remembers them as deleted (see `upsert`).
+    @MainActor
     func deleteSets(withIDs ids: [UUID]) {
         guard !ids.isEmpty else { return }
+        TombstoneStore.record(ids)
         let wanted = Set(ids)
         for s in (try? fetch(FetchDescriptor<BenchSet>())) ?? [] where wanted.contains(s.uuid) {
             delete(s)
@@ -124,5 +130,9 @@ enum SettingsKeys {
     static let exercise = "setup.exercise"
     static func weight(for e: Exercise) -> String { e == .benchPress ? weight : "\(weight).\(e.rawValue)" }
     static let threshold = "setup.velocityLossThreshold"
+    /// When the threshold was last changed by hand on either device (newest wins).
+    static let thresholdUpdatedAt = "setup.velocityLossThreshold.updatedAt"
+    /// The threshold value last sent or received, to avoid echoing a received value back.
+    static let thresholdSynced = "setup.velocityLossThreshold.synced"
     static let debugDump = "debug.dumpEnabled"
 }
