@@ -65,7 +65,7 @@ struct DashboardStartCard: View {
                     }
                     .tint(.primary)
                     Spacer()
-                    Text("Rack at −\(Int(threshold))%")
+                    Text(exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))%" : "Speed only")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
@@ -216,7 +216,7 @@ struct DashboardLiveCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                         }
                         if let best = live.bestMCV {
-                            RuleMark(y: .value("Rack it", best * (1 - live.thresholdPercent / 100)))
+                            RuleMark(y: .value("Target", best * (1 - live.thresholdPercent / 100)))
                                 .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                                 .foregroundStyle(Theme.danger)
                         }
@@ -228,7 +228,7 @@ struct DashboardLiveCard: View {
                 }
 
                 if live.rackIt {
-                    Label("RACK IT", systemImage: "hand.raised.fill")
+                    Label("TARGET HIT", systemImage: "flag.checkered")
                         .font(.headline.weight(.black))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)

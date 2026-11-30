@@ -1,7 +1,7 @@
 # BenchVBT
 
 **Velocity-based training on your Apple Watch.** BenchVBT measures bar speed on every rep from
-the watch on your wrist and buzzes when it's time to rack the bar. No extra hardware, no
+the watch on your wrist and buzzes when your set hits its velocity-loss target. No extra hardware, no
 phone on a tripod.
 
 **Status: sideloaded, not on the App Store yet.** You build and install it yourself with
@@ -10,8 +10,9 @@ Xcode and a free Apple ID (see [First-time setup](#first-time-setup)).
 ### What it does
 - **On the watch:**
   - Live rep count and mean concentric velocity (m/s) per rep, with a haptic tap after each rep.
-  - A strong **RACK IT** alert when bar speed drops past your velocity-loss threshold (default
-    20%, adjustable 10–40%).
+  - A strong **TARGET HIT** buzz when bar speed drops past your velocity-loss target (default
+    20%, adjustable 15–40%). It's a fatigue target, not a failure warning: at 20% you usually
+    have reps left. On for bench and squat; other lifts show speed only for now.
   - Weight picked with the Digital Crown; sets saved on the watch.
 - **On the iPhone companion:**
   - **Today:** start a set on the watch from your phone, and see the set mirrored live.
@@ -39,7 +40,7 @@ and falls back to 100 Hz otherwise. It was developed and tested on an Apple Watc
 
 Velocity-based training for bench press on Apple Watch. The wrist moves with the bar, so
 wrist vertical velocity ≈ bar velocity. The watch counts reps, shows mean concentric
-velocity (MCV) per rep, and buzzes hard when velocity drops past your threshold: rack it.
+velocity (MCV) per rep, and buzzes hard when velocity drops past your target.
 
 A companion **iPhone app** receives every set from the watch and presents it: Today
 (session summary, rep-by-rep velocity chart), History (by day, set detail, manual sets),
@@ -124,8 +125,9 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 - **Hold still for a moment after unracking** before the first rep. The detector learns the
   accelerometer's bias while you're still.
 - **Live screen:** rep count, last rep MCV, % below the best rep of this set. Each rep gets a
-  click. A rep ≥ threshold below best gives `.failure` + `.stop` (tripled the first
-  time) and the screen turns red: **RACK IT**.
+  click. When a rep is ≥ threshold below the best rep *and* the last two reps average ≥ threshold
+  below it (so one misread rep can't trigger it), the watch plays `.failure` + `.stop` (tripled
+  the first time) and the screen turns red: **TARGET HIT**. Bench and squat only.
 - **End Set** saves date, weight, reps, per-rep MCV / peak / duration, best MCV and velocity
   loss (last rep vs best).
 - **History** (swipe down): sets grouped by day; tap a set for per-rep numbers.
@@ -133,7 +135,7 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
   first-rep MCV vs the previous 225 set and a chart. Faster first reps at the same weight =
   progress even when reps plateau. Sets logged by hand (History ▸ +) count toward rep PRs too,
   so you can add lifts from before you installed the app.
-- **Settings** (swipe down again): threshold 10–40%, debug dump toggle.
+- **Settings** (swipe down again): target 15–40%, debug dump toggle.
 
 ## How detection works
 

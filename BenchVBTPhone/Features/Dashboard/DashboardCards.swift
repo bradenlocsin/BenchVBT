@@ -122,7 +122,7 @@ struct DashboardLatestSetCard: View {
                                 .foregroundStyle(velocityLossColor(loss, threshold: m.threshold))
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
-                            Text(m.crossedThreshold ? "Hit your \(Fmt.percent(m.threshold)) limit" : "Limit \(Fmt.percent(m.threshold))")
+                            Text(m.crossedThreshold ? "Hit your \(Fmt.percent(m.threshold)) target" : "Target \(Fmt.percent(m.threshold))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

@@ -45,6 +45,12 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
     /// Bench is calibrated on real sets; the others are tuned on synthetic traces only.
     public var isBeta: Bool { self != .benchPress }
 
+    /// Whether the watch buzzes when the set reaches the velocity-loss target. Off where single-rep
+    /// speeds aren't steady enough yet: on a real 8-rep overhead press set they jumped between
+    /// 0.13 and 0.33 m/s with no fatigue trend, so the buzz fired at rep 3–4. Speed and drop % are
+    /// still shown for every lift.
+    public var hasVelocityTargetBuzz: Bool { self == .benchPress || self == .squat }
+
     /// Approximate minimum velocity threshold (m/s) from the VBT literature — the bar speed of
     /// a true last rep. Individual values vary; these are starting points.
     public var defaultMVT: Double {

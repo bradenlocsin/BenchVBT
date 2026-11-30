@@ -313,7 +313,7 @@ Summary ({a.n} reps, app minus video)
 """)
     vl = velocity_loss_by_set(pairs)
     if vl:
-        print("Velocity loss per set (what RACK IT uses)")
+        print("Velocity loss per set (what the target buzz uses)")
         for s, ref, app in vl:
             mark = "✓" if abs(app - ref) <= VL_GOOD else "✗"
             print(f"  {mark} set {s}: video {ref:.1f}%  app {app:.1f}%  diff {app - ref:+.1f} pts")

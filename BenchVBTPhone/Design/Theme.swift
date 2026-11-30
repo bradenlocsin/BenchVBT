@@ -10,7 +10,7 @@ enum Theme {
     static let accentSecondary = Color(red: 0.10, green: 0.62, blue: 0.95)
     static let accentGradient = LinearGradient(colors: [accent, accentSecondary],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)
-    /// Velocity-loss / "rack it" colour.
+    /// Velocity-loss target colour.
     static let danger = Color(red: 1.00, green: 0.36, blue: 0.36)
     static let warning = Color(red: 1.00, green: 0.72, blue: 0.20)
     /// "Faster / improving".

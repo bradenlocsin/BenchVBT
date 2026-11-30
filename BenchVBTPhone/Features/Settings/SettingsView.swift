@@ -122,7 +122,7 @@ struct SettingsView: View {
         }
     }
 
-    private static let presets: [(name: String, value: Double)] = [("Power", 12), ("Strength", 20), ("Size", 35)]
+    private static let presets: [(name: String, value: Double)] = [("Power", 15), ("Strength", 20), ("Size", 35)]
 
     /// Whole percents without the stepped slider's tick marks.
     private var thresholdBinding: Binding<Double> {
@@ -137,7 +137,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Velocity-loss threshold")
+                        Text("Velocity-loss target")
                         Pill(text: goal.name, color: goal.color)
                             .animation(.snappy, value: goal.name)
                     }
@@ -150,10 +150,10 @@ struct SettingsView: View {
                         Text("%").font(.statUnit).foregroundStyle(.secondary)
                     }
                 }
-                Slider(value: thresholdBinding, in: 10...40) {
-                    Text("Velocity-loss threshold")
+                Slider(value: thresholdBinding, in: 15...40) {
+                    Text("Velocity-loss target")
                 } minimumValueLabel: {
-                    Text("10%").font(.caption).foregroundStyle(.secondary)
+                    Text("15%").font(.caption).foregroundStyle(.secondary)
                 } maximumValueLabel: {
                     Text("40%").font(.caption).foregroundStyle(.secondary)
                 }
@@ -180,7 +180,7 @@ struct SettingsView: View {
         } header: {
             Text("Training")
         } footer: {
-            Text("Your watch ends the set when bar speed drops this far below your fastest rep. Around **20%** builds strength with little fatigue, **10–15%** keeps every rep fast for speed and power, and **30–40%** takes sets closer to failure for hypertrophy.")
+            Text("Your watch buzzes when bar speed drops this far below your fastest rep. It's a fatigue target, not a failure warning: at **20%** you usually still have several reps left, which is the point, since strength gains come without grinding. **15%** keeps every rep fast for speed and power; **30–40%** takes sets closer to failure for size. The buzz is on for bench and squat; other lifts show speed only for now.")
         }
     }
 
@@ -293,7 +293,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 aboutStep("applewatch", "Your watch's motion sensors measure how fast the bar moves on every rep.")
-                aboutStep("gauge.with.needle", "As a set gets harder the bar slows. When speed drops past your threshold, it's time to rack it.")
+                aboutStep("gauge.with.needle", "As a set gets harder the bar slows. When speed drops past your threshold, that's your fatigue target: stop there, or keep going if you're chasing size.")
                 aboutStep("chart.line.uptrend.xyaxis", "Moving the same weight faster over time means you're getting stronger — Trends shows you exactly that.")
             }
             .padding(.vertical, 4)

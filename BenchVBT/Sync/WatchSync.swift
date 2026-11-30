@@ -90,7 +90,7 @@ final class WatchSync: NSObject {
 
     fileprivate func apply(_ info: [String: Any]) {
         if let t = info[SyncProtocol.thresholdKey] as? Double {
-            UserDefaults.standard.set(min(40, max(10, t)), forKey: SettingsKeys.threshold)
+            UserDefaults.standard.set(min(40, max(15, t)), forKey: SettingsKeys.threshold)
         }
         // Only honour the phone's weight for a fresh start request; the application
         // context is redelivered on every launch.

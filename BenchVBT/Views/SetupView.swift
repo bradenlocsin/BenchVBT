@@ -15,7 +15,7 @@ struct SetupView: View {
     private var exercise: Exercise { Exercise(stored: exerciseRaw) }
 
     private var subtitle: String {
-        let base = "Rack at −\(Int(threshold))% velocity"
+        let base = exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))% speed" : "Speed only · no target buzz"
         return debugDump ? base + " · debug" : base
     }
 

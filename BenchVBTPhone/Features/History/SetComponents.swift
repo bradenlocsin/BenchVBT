@@ -35,7 +35,7 @@ struct SetVelocityMetrics {
     }
     /// Threshold in effect for this set, %.
     var threshold: Double { self.set.thresholdPercent ?? fallbackThreshold }
-    /// MCV at which the watch says "rack it".
+    /// MCV at which the set reaches its velocity-loss target.
     var rackLine: Double? { best.map { $0 * (1 - threshold / 100) } }
     var bestRepIndex: Int? { best.flatMap { b in mcvs.firstIndex(of: b) } }
     var zone: VelocityZone? { best.map(VelocityZone.init(mcv:)) }
@@ -61,7 +61,7 @@ enum SetFormat {
 
 // MARK: - Rep chart
 
-/// Rep-by-rep MCV bars, coloured by velocity zone, with the dashed "rack it" line.
+/// Rep-by-rep MCV bars, coloured by velocity zone, with the dashed target line.
 struct SetRepChart: View {
     let mcvs: [Double]
     let rackLine: Double?
@@ -96,7 +96,7 @@ struct SetRepChart: View {
                     }
             }
             if let rackLine {
-                RuleMark(y: .value("Rack it", rackLine))
+                RuleMark(y: .value("Target", rackLine))
                     .foregroundStyle(Theme.danger.opacity(0.85))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
             }
@@ -125,7 +125,7 @@ struct SetRepChart: View {
     }
 }
 
-/// Legend line under a rep chart: "– – Rack it  0.42 m/s · 20% loss".
+/// Legend line under a rep chart: "– – Target  0.42 m/s · 20% loss".
 struct SetRackLineLegend: View {
     let rackLine: Double
     let threshold: Double
@@ -135,7 +135,7 @@ struct SetRackLineLegend: View {
             Capsule()
                 .stroke(Theme.danger, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 .frame(width: 18, height: 1.5)
-            Text("Rack it")
+            Text("Target")
                 .foregroundStyle(Theme.danger)
                 .fontWeight(.semibold)
             Text("\(Fmt.mcv(rackLine)) m/s · \(Fmt.percent(threshold)) loss")

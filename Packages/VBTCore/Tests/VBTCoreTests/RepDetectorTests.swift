@@ -111,8 +111,9 @@ struct RepDetectorTests {
         var tracker = SetVelocityTracker(thresholdPercent: 20)
         let feedback = reps.map { tracker.add(mcv: $0.meanConcentricVelocity) }
         #expect(abs(feedback.last!.dropPercent - 56.25) < 3)
-        // First rep at/over 20%: 0.70/0.90 → 22% drop at rep 4.
-        #expect(feedback.firstIndex { $0.rackIt } == 3)
+        // Rep 4 is the first single rep over 20% (0.70/0.90 → 22%), but the average of reps 3–4 is
+        // only ~17% down, so the target is hit at rep 5 (30% down, reps 4–5 average ~26%).
+        #expect(feedback.firstIndex { $0.rackIt } == 4)
     }
 
     @Test func touchAndGoWithMinimalLockout() throws {
@@ -208,11 +209,27 @@ struct VelocityLossTests {
         #expect(r2.dropPercent == 0 && r2.bestMCV == 0.55)
         let r3 = t.add(mcv: 0.45)
         #expect(abs(r3.dropPercent - 18.18) < 0.01 && !r3.rackIt)
+        // 0.44 is 20% down, but the last two average 0.445 (19%): not yet.
         let r4 = t.add(mcv: 0.44)
-        #expect(r4.rackIt && r4.firstRackIt)
+        #expect(!r4.rackIt)
         let r5 = t.add(mcv: 0.40)
-        #expect(r5.rackIt && !r5.firstRackIt)
-        #expect(abs(t.velocityLossPercent! - (1 - 0.40 / 0.55) * 100) < 1e-9)
+        #expect(r5.rackIt && r5.firstRackIt)
+        let r6 = t.add(mcv: 0.39)
+        #expect(r6.rackIt && !r6.firstRackIt)
+        #expect(abs(t.velocityLossPercent! - (1 - 0.39 / 0.55) * 100) < 1e-9)
+    }
+
+    @Test func oneMisreadRepDoesNotBuzz() {
+        // Light bench from a real set: rep 3 misread at 1.07 among ~1.5 m/s reps.
+        var t = SetVelocityTracker(thresholdPercent: 20)
+        let fb = [1.45, 1.50, 1.07, 1.56, 1.69, 1.47, 1.57, 1.62].map { t.add(mcv: $0) }
+        #expect(!fb.contains { $0.rackIt })
+    }
+
+    @Test func aSlowRepAfterASlowingRepBuzzesRightAway() {
+        var t = SetVelocityTracker(thresholdPercent: 20)
+        let fb = [0.70, 0.59, 0.30, 0.23].map { t.add(mcv: $0) }
+        #expect(fb.firstIndex { $0.rackIt } == 2)
     }
 }
 

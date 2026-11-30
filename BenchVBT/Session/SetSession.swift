@@ -169,9 +169,11 @@ final class SetSession {
             lastMCV = fb.mcv
             bestMCV = fb.bestMCV
             dropPercent = fb.dropPercent
-            rackIt = rackIt || fb.rackIt
+            var fb2 = fb
+            if !exercise.hasVelocityTargetBuzz { fb2.rackIt = false; fb2.firstRackIt = false }
+            rackIt = rackIt || fb2.rackIt
             repMCVs.append(rep.meanConcentricVelocity)
-            if haptics { playHaptic(for: fb) }
+            if haptics { playHaptic(for: fb2) }
         }
         publishLive()
     }
@@ -184,7 +186,7 @@ final class SetSession {
             device.play(.directionUp)
             return
         }
-        // "Rack it": strongest patterns, doubled so it's unmistakable mid-set.
+        // Velocity-loss target hit: strongest patterns, doubled so it's unmistakable mid-set.
         device.play(.failure)
         Task {
             try? await Task.sleep(for: .milliseconds(450))

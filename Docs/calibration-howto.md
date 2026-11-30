@@ -59,7 +59,7 @@ Keep videos and CSVs out of the repo. `debug-dumps/` is ignored, so it's a good 
 | **Bland-Altman limits** | Bias ± 1.96 SD. About 95% of single reps should land within this range of the video |
 | **SEE** | Error left over after the best straight-line fit. Small SEE with a big bias means a single correction would fix it |
 | **Proportional slope** | Near 0 means the error is the same at every speed. Far from 0 means it grows or shrinks with speed |
-| **Velocity-loss diff** | What RACK IT actually uses. If the app reads, say, 8% high on every rep, this still matches |
+| **Velocity-loss diff** | What the target buzz actually uses. If the app reads, say, 8% high on every rep, this still matches |
 
 **What counts as "good enough":** there's no single agreed cut-off, so these are rules of thumb.
 - **Under 0.05 m/s:** one validation study treated an error of 0.1 m/s as negligible for training, and discussed 0.05 m/s for mean velocity [1].

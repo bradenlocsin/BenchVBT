@@ -65,7 +65,7 @@ struct SetDetailView: View {
                 }
                 if m.hasVelocity {
                     if m.crossedThreshold {
-                        Pill(text: "Hit threshold", color: Theme.danger, systemImage: "hand.raised.fill")
+                        Pill(text: "Hit target", color: Theme.danger, systemImage: "flag.checkered")
                     }
                 } else {
                     Pill(text: "Manual", color: .secondary, systemImage: "pencil")

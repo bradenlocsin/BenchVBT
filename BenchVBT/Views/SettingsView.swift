@@ -9,14 +9,14 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                Stepper(value: $threshold, in: 10...40, step: 1) {
+                Stepper(value: $threshold, in: 15...40, step: 1) {
                     VStack(alignment: .leading) {
                         Text("\(Int(threshold))%").font(.title3.monospacedDigit())
-                        Text("velocity loss → rack it").font(.caption2).foregroundStyle(.secondary)
+                        Text("speed drop that buzzes").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             } header: {
-                Text("Stop threshold")
+                Text("Velocity-loss target")
             }
 
             Section {

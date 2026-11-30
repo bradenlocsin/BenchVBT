@@ -56,6 +56,9 @@ enum UpdateLog {
             .init(kind: .improved, text: "Reps now show up on your iPhone as you do them, not only after the set."),
             .init(kind: .fixed, text: "Overhead press and lat pulldown no longer undercount when you do reps back to back without pausing."),
             .init(kind: .improved, text: "Bar speed stays more consistent across long sets with no pauses between reps."),
+            .init(kind: .improved, text: "RACK IT is now TARGET HIT. The buzz marks your velocity-loss target, which usually leaves a few reps in the tank, not your last rep."),
+            .init(kind: .fixed, text: "One badly measured rep no longer sets off the target buzz. It now needs your last two reps to have slowed down."),
+            .init(kind: .improved, text: "The target buzz is on for bench and squat. Other lifts show speed only until their readings are steady enough."),
             .init(kind: .known, text: "Curls can count an extra rep if you shake your arm out before starting."),
         ]),
         AppRelease(version: "1.1", changes: [

@@ -39,7 +39,7 @@ struct LiveView: View {
             }
 
             if session.rackIt {
-                Text("RACK IT")
+                Text("TARGET HIT")
                     .font(.headline.weight(.black))
                     .foregroundStyle(.white)
                     .padding(.top, 2)
