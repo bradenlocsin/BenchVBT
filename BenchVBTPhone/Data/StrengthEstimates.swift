@@ -49,6 +49,8 @@ enum E1RMFormat {
         if e.sources.contains(.velocityRIR) { parts.append("reps and last-rep speed") }
         else if e.sources.contains(.reps) { parts.append("weight × reps") }
         if e.sources.contains(.profile) { parts.append("your load–velocity profile") }
+        if e.sources.contains(.testedMax) { parts.append("your last tested max") }
+        if parts.isEmpty { return "From your tested max" }
         return "From " + parts.joined(separator: " + ")
     }
 

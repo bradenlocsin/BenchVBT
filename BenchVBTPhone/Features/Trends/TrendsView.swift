@@ -5,6 +5,8 @@ import VBTCore
 /// Trends tab: strength estimate, load–velocity profile, a per-weight tracker and weekly volume.
 struct TrendsView: View {
     @Query(sort: \BenchSet.date) private var allSets: [BenchSet]
+    /// Latest body weight sets how fast the projection may climb (stronger for your size = slower).
+    @Query(sort: \BodyWeightEntry.date, order: .reverse) private var bodyWeights: [BodyWeightEntry]
     @AppStorage(PhoneSettingsKeys.mvt) private var benchMVT: Double = OneRepMax.benchMVT
     @AppStorage("trends.exercise") private var exerciseRaw = Exercise.benchPress.rawValue
 
@@ -122,7 +124,9 @@ struct TrendsView: View {
                                    asOf: isCurrent ? nil : asOf,
                                    previous: previous,
                                    points: points,
-                                   projection: PRProjection.project(est.dailyEstimates(records), now: now))
+                                   projection: PRProjection.project(est.dailyEstimates(records), now: now,
+                                                                     context: .init(exercise: exercise,
+                                                                                    bodyWeightLb: bodyWeights.first?.weightLb)))
     }
 }
 

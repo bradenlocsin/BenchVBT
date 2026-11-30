@@ -104,6 +104,8 @@ public struct E1RMEstimate: Sendable, Equatable {
         public static let velocityRIR = Sources(rawValue: 2)
         /// Load–velocity profile.
         public static let profile = Sources(rawValue: 4)
+        /// A tested max logged before the recent window, weighted by how recent it is.
+        public static let testedMax = Sources(rawValue: 8)
     }
 
     public var value: Double
@@ -351,8 +353,33 @@ public struct StrengthEstimator: Sendable {
         public var setCount: Int
     }
 
+    // MARK: Tested max anchor
+
+    /// How much one tested max counts, relative to one training session's estimate, when fresh.
+    public static let testedMaxWeight = 3.0
+    /// The extra weight halves every this many weeks: strength moves, so an old test says less.
+    public static let testedMaxHalfLifeWeeks = 6.0
+    /// Older tests are ignored.
+    public static let testedMaxMaxAgeWeeks = 24.0
+    /// Typical error of one session's estimate, the yardstick for the anchor's weight.
+    static let sessionRelativeError = 0.06
+
+    /// The latest tested max before `from` (the recent window already counts tests inside it),
+    /// as an extra estimate whose weight is `testedMaxWeight` × ½^(age / half-life) sessions.
+    /// Why an anchor and not the answer: a 1RM test itself varies about 4% from day to day, and
+    /// strength keeps changing after it.
+    public func testedMaxAnchor(_ past: [SetRecord], before from: Date, asOf date: Date) -> E1RMEstimate? {
+        guard let t = past.filter({ $0.isTestedMax && $0.date < from && $0.exercise == exercise })
+            .max(by: { $0.date < $1.date }) else { return nil }
+        let ageWeeks = date.timeIntervalSince(t.date) / (7 * 86_400)
+        guard ageWeeks >= 0, ageWeeks <= Self.testedMaxMaxAgeWeeks else { return nil }
+        let weight = Self.testedMaxWeight * pow(0.5, ageWeeks / Self.testedMaxHalfLifeWeeks)
+        return E1RMEstimate(value: t.weightLb, relativeError: Self.sessionRelativeError / weight.squareRoot(),
+                            sources: [.testedMax], repsInReserve: 0)
+    }
+
     /// Best current estimate as of `date`, with its parts: reps-based sets since `since` (default:
-    /// the profile window) blended with the profile of the last two weeks.
+    /// the profile window) blended with the profile of the last two weeks and any recent tested max.
     public func breakdown(history all: [SetRecord], asOf date: Date, since: Date? = nil) -> Breakdown {
         let past = history(all, upTo: date)
         let failure = FailureVelocity.learn(from: past, fallback: mvt)
@@ -364,7 +391,9 @@ public struct StrengthEstimator: Sendable {
         let reps = combinedRepsEstimate(recent, failure: failure)
         let repsIsFloor = reps?.isFloor ?? true
         let profile = profileEstimate(window, reference: repsIsFloor ? nil : reps?.estimate.value)
-        let parts = [repsIsFloor && profile != nil ? nil : reps?.estimate, profile?.estimate].compactMap { $0 }
+        let anchor = testedMaxAnchor(past, before: from, asOf: date)
+        let parts = [repsIsFloor && (profile != nil || anchor != nil) ? nil : reps?.estimate,
+                     profile?.estimate, anchor].compactMap { $0 }
         result.reps = reps?.estimate
         result.profile = profile?.estimate
         result.fittedProfile = profile?.profile

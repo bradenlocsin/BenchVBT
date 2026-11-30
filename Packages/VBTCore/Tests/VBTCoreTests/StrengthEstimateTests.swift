@@ -217,6 +217,34 @@ struct StrengthEstimateTests {
         #expect(e.repsInReserve == nil)
     }
 
+    private func testedMax(_ w: Double, day: Double) -> SetRecord {
+        SetRecord(date: at(day), weightLb: w, reps: 1, isManualEntry: true, lastRepWasMax: true)
+    }
+
+    @Test func testedMaxIsRecognised() {
+        #expect(testedMax(300, day: 0).isTestedMax)
+        #expect(!SetRecord(date: at(0), weightLb: 300, reps: 1, isManualEntry: true).isTestedMax)
+        #expect(!SetRecord(date: at(0), weightLb: 300, reps: 2, isManualEntry: true, lastRepWasMax: true).isTestedMax)
+    }
+
+    @Test func freshTestedMaxDominatesThenFades() throws {
+        let est = StrengthEstimator(exercise: .benchPress)
+        // Recent training: a hand-logged 250 × 5 (assumes failure, ~292, wide range).
+        func recent(_ day: Double) -> SetRecord {
+            SetRecord(date: at(day), weightLb: 250, reps: 5, isManualEntry: true)
+        }
+        let without = try #require(est.estimate(history: [recent(200)], asOf: at(200)))
+        let fresh = try #require(est.estimate(history: [testedMax(320, day: 179), recent(200)], asOf: at(200)))
+        let old = try #require(est.estimate(history: [testedMax(320, day: 60), recent(200)], asOf: at(200)))
+        let ancient = try #require(est.estimate(history: [testedMax(320, day: 0), recent(200)], asOf: at(200)))
+        // 3 weeks old: pulls the estimate most of the way to the test.
+        #expect(fresh.value > 310 && fresh.sources.contains(.testedMax))
+        // 20 weeks old: still counts, but much less.
+        #expect(old.value > without.value && old.value < fresh.value)
+        // Past 24 weeks: ignored.
+        #expect(abs(ancient.value - without.value) < 1e-9 && !ancient.sources.contains(.testedMax))
+    }
+
     @Test func noSetsMeansNoEstimate() {
         let est = StrengthEstimator(exercise: .squat)
         #expect(est.estimate(history: [], asOf: t0) == nil)
@@ -338,13 +366,48 @@ struct PRProjectionTests {
     }
 
     @Test func implausiblyFastTrendIsCapped() throws {
-        // +5 lb every 3 days on a straight line: ~4%/week. Capped to 1%/week.
+        // +5 lb every 3 days on a straight line: ~4%/week. A beginner squatter (1.0× body weight)
+        // with only 4 weeks of history is held to the early cap of 0.5%/week.
         let pts = series(days: (0...10).map { Double($0) * 3 }) { 200 + 5 * $0 / 3 }
-        guard case let .rising(current, targets, _) = PRProjection.project(pts, now: at(31)) else {
+        let ctx = PRProjection.CapContext(exercise: .squat, bodyWeightLb: 250)
+        guard case let .rising(current, targets, _) = PRProjection.project(pts, now: at(31), context: ctx) else {
             Issue.record("expected rising"); return
         }
         #expect(targets.allSatisfy { $0.isCapped })
-        #expect(abs(targets[1].value - current * 1.12) < 1e-6)
+        let d12 = PRProjection.horizonDiscount(12)
+        #expect(abs(targets[1].value - current * (1 + 0.005 * 12 * d12)) < 1e-6)
+    }
+
+    @Test func capShrinksAsRelativeStrengthRises() {
+        let novice = PRProjection.weeklyCap(e1RM: 200, context: .init(exercise: .squat, bodyWeightLb: 200), historyWeeks: 20)
+        let mid = PRProjection.weeklyCap(e1RM: 325, context: .init(exercise: .squat, bodyWeightLb: 200), historyWeeks: 20)
+        let elite = PRProjection.weeklyCap(e1RM: 500, context: .init(exercise: .squat, bodyWeightLb: 200), historyWeeks: 20)
+        #expect(abs(novice - 0.01) < 1e-12)
+        #expect(abs(elite - 0.001) < 1e-12)
+        #expect(novice > mid && mid > elite)
+        // Unknown body weight = middle of the range.
+        let unknown = PRProjection.weeklyCap(e1RM: 999, context: .init(exercise: .squat), historyWeeks: 20)
+        #expect(abs(unknown - (0.01 * 0.001).squareRoot()) < 1e-12)
+        // Upper body gets 75%, and a short history is held to 0.5%/week.
+        let bench = PRProjection.weeklyCap(e1RM: 150, context: .init(exercise: .benchPress, bodyWeightLb: 200), historyWeeks: 20)
+        #expect(abs(bench - 0.0075) < 1e-12)
+        let early = PRProjection.weeklyCap(e1RM: 200, context: .init(exercise: .squat, bodyWeightLb: 200), historyWeeks: 5)
+        #expect(abs(early - 0.005) < 1e-12)
+    }
+
+    @Test func horizonDiscountSlowsLongerProjections() {
+        #expect(abs(PRProjection.horizonDiscount(4) - 1) < 1e-12)
+        let d12 = PRProjection.horizonDiscount(12)
+        #expect(d12 > 0.75 && d12 < 0.85)
+    }
+
+    @Test func aLongBreakStartsTheTrendOver() {
+        // A strong old trend, then 6 weeks off, then two weeks back: not enough new data.
+        let old = series(days: [0, 7, 14, 21, 28, 35]) { 200 + $0 }
+        let back = series(days: [80, 84, 88, 92]) { _ in 210 }
+        if case .notEnoughData = PRProjection.project(old + back, now: at(93)) {} else {
+            Issue.record("expected the trend to restart after the break")
+        }
     }
 
     @Test func flatOrFallingSaysSo() {

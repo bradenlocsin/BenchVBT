@@ -204,7 +204,11 @@ struct HistorySetRow: View {
                             }
                         }
                     } else {
-                        Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                        if set.isTestedMax {
+                            Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
+                        } else {
+                            Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                        }
                     }
                 }
             } else {
@@ -223,7 +227,11 @@ struct HistorySetRow: View {
                         }
                         .frame(minWidth: 64, alignment: .trailing)
                     } else {
-                        Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                        if set.isTestedMax {
+                            Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
+                        } else {
+                            Pill(text: "Manual", color: .secondary, systemImage: "pencil")
+                        }
                     }
                 }
             }

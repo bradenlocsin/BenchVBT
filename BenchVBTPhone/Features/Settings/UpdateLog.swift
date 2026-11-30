@@ -48,6 +48,11 @@ struct AppRelease: Identifiable {
 enum UpdateLog {
     /// Add a new entry at the top for every version bump (MARKETING_VERSION in project.yml).
     static let releases: [AppRelease] = [
+        AppRelease(version: "1.4", changes: [
+            .init(kind: .new, text: "Log a tested max from History ▸ +. Your 1RM estimate leans on it most right after the test, and less as weeks pass."),
+            .init(kind: .improved, text: "Projected 1RM now expects slower gains the stronger you already are for your body weight, and a little slower for upper-body lifts."),
+            .init(kind: .improved, text: "After a month or more away from a lift, its projection starts fresh instead of following your old trend."),
+        ]),
         AppRelease(version: "1.3", changes: [
             .init(kind: .new, text: "Estimated 1RM now shows a likely range, based on your reps, how slow your last reps got, and your load–velocity profile when it can be trusted."),
             .init(kind: .new, text: "Projected 1RM 4 and 12 weeks out on Trends, once you have 4+ weeks and 6+ sessions of a lift. A projection, not a promise."),

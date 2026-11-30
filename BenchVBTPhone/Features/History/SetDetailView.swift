@@ -72,6 +72,8 @@ struct SetDetailView: View {
                     if m.crossedThreshold {
                         Pill(text: "Hit target", color: Theme.danger, systemImage: "flag.checkered")
                     }
+                } else if set.isTestedMax {
+                    Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
                 } else {
                     Pill(text: "Manual", color: .secondary, systemImage: "pencil")
                 }

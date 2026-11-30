@@ -74,7 +74,10 @@ struct TrendsProjectionCard: View {
 
     private func footnote(sessions: Int, capped: Bool) -> String {
         var text = "At this rate, from \(sessions) sessions. Gains usually slow over time, and so does this trend."
-        if capped { text += " Capped at 1% a week to stay conservative." }
+        if capped {
+            text += " Held to a realistic weekly gain for how strong you already are for your size"
+            text += PRProjection.isUpperBody(exercise) ? " (upper-body lifts a bit slower)." : "."
+        }
         return text
     }
 }

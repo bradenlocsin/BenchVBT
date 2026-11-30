@@ -6,8 +6,10 @@ import Foundation
 /// rather than a straight line, with a Theil–Sen fit (median of pairwise slopes) so one bad day
 /// can't swing it. Sessions are reduced to one point per training week first, so a burst of
 /// sessions in one week can't pose as a trend, and "now" is the trend at the latest session,
-/// kept within the recent weeks' range. Old data gets no projection. The projected gain is capped at a plausible weekly rate, nothing is projected
-/// past 12 weeks, and a flat or falling trend is reported as such instead of projected.
+/// kept within the recent weeks' range. Old data gets no projection. The projected gain is capped
+/// at a plausible weekly rate that depends on the lift and how strong the lifter already is (see
+/// `weeklyCap`), nothing is projected past 12 weeks, and a flat or falling trend is reported as
+/// such instead of projected. Evidence: Docs/research/strength-progression.md (local).
 public enum PRProjection {
     public struct Point: Sendable, Equatable {
         public var date: Date
@@ -27,6 +29,17 @@ public enum PRProjection {
         public var high: Double
         /// The fitted trend was faster than the cap allows and was held back.
         public var isCapped: Bool
+    }
+
+    /// What the cap needs to know about the lifter.
+    public struct CapContext: Sendable, Equatable {
+        public var exercise: Exercise
+        /// Latest body weight, lb. nil = unknown (the cap then assumes a mid-level lifter).
+        public var bodyWeightLb: Double?
+        public init(exercise: Exercise = .benchPress, bodyWeightLb: Double? = nil) {
+            self.exercise = exercise
+            self.bodyWeightLb = bodyWeightLb
+        }
     }
 
     public enum Result: Sendable, Equatable {
@@ -54,8 +67,67 @@ public enum PRProjection {
     public static let horizons = [4, 12]
     /// The latest session must be at most this many days old.
     public static let maxStaleDays = 21
-    /// Largest projected gain per week, as a fraction of the current estimate.
+    /// Largest projected gain per week for a beginner on a lower-body lift, as a fraction of the
+    /// current estimate. Untrained lifters in short studies gain 1–2.5%+ a week; 1% is the
+    /// conservative end.
     public static let maxWeeklyGain = 0.01
+    /// Largest projected gain per week for a lifter at the top of the relative-strength range.
+    /// Advanced lifters gain roughly 2% a year (about 0.04%/week); 0.1% leaves room for noise
+    /// in an estimate and still stays far below beginner rates.
+    public static let minWeeklyGain = 0.001
+    /// Upper-body lifts get this fraction of the cap. There's no reliable evidence that they
+    /// progress at a different % rate, so this is a cautious practical choice, not a finding.
+    public static let upperBodyFactor = 0.75
+    /// Until the trend spans this many weeks, the weekly cap is at most `earlyWeeklyCap`: a few
+    /// weeks of fast early gains (much of it skill and nerves) shouldn't be projected forward.
+    public static let earlyWeeks = 8.0
+    public static let earlyWeeklyCap = 0.005
+    /// A gap this long without the lift starts the trend over: strength holds for about four
+    /// weeks off, then losses speed up, so the old trend no longer describes now.
+    public static let resetGapDays = 28.0
+    /// Training age (weeks) the horizon discount assumes, see `horizonDiscount`.
+    static let effectiveTrainingWeeks = 12.0
+
+    /// e1RM ÷ body weight that counts as the bottom and top of the range for each lift. These
+    /// are round numbers chosen from common strength standards; no published table maps them
+    /// to rates of progress.
+    public static func relativeStrengthRange(_ e: Exercise) -> ClosedRange<Double> {
+        switch e {
+        case .squat: 1.0...2.25
+        case .deadlift: 1.25...2.75
+        case .benchPress: 0.75...1.6
+        case .overheadPress: 0.5...1.0
+        case .latPulldown, .row, .curl: 0.6...1.25
+        }
+    }
+
+    public static func isUpperBody(_ e: Exercise) -> Bool { e != .squat && e != .deadlift }
+
+    /// Largest plausible gain per week, as a fraction of `e1RM`. Stronger lifters (relative to
+    /// body weight) progress more slowly: in a 15-year powerlifting dataset the strongest
+    /// quartile gained about half as fast as the weakest. The cap slides on a log scale from
+    /// `maxWeeklyGain` (bottom of the range) to `minWeeklyGain` (top), with unknown body weight
+    /// treated as the middle. `historyWeeks` is how many weeks the trend spans.
+    public static func weeklyCap(e1RM: Double, context: CapContext, historyWeeks: Double) -> Double {
+        var level = 0.5
+        if let bw = context.bodyWeightLb, bw > 0, e1RM > 0 {
+            let r = relativeStrengthRange(context.exercise)
+            level = min(max((e1RM / bw - r.lowerBound) / (r.upperBound - r.lowerBound), 0), 1)
+        }
+        var cap = exp(log(maxWeeklyGain) + level * (log(minWeeklyGain) - log(maxWeeklyGain)))
+        if isUpperBody(context.exercise) { cap *= upperBodyFactor }
+        if historyWeeks < earlyWeeks { cap = min(cap, earlyWeeklyCap) }
+        return cap
+    }
+
+    /// Gains slow over time, so the average weekly gain over a longer horizon is smaller. Under
+    /// the log-time model, gain over H weeks at training age A is ∝ ln((A + H + 1)/(A + 1)); this
+    /// is that per-week rate relative to the 4-week one (1.0 at 4 weeks, about 0.8 at 12).
+    public static func horizonDiscount(_ weeks: Int) -> Double {
+        let a = effectiveTrainingWeeks
+        func perWeek(_ h: Double) -> Double { log((a + h + 1) / (a + 1)) / h }
+        return min(1, perWeek(Double(weeks)) / perWeek(4))
+    }
 
     private static let day = 86_400.0
     private static let week = 7 * day
@@ -76,8 +148,14 @@ public enum PRProjection {
         return weeks.map(\.best)
     }
 
-    public static func project(_ input: [Point], now: Date = .now) -> Result {
-        let points = input.filter { $0.value.isFinite && $0.value > 0 && $0.date <= now }.sorted { $0.date < $1.date }
+    public static func project(_ input: [Point], now: Date = .now, context: CapContext = CapContext()) -> Result {
+        var points = input.filter { $0.value.isFinite && $0.value > 0 && $0.date <= now }.sorted { $0.date < $1.date }
+        // Start over after a long break from the lift.
+        if let gap = points.indices.dropFirst().last(where: {
+            points[$0].date.timeIntervalSince(points[$0 - 1].date) > resetGapDays * day
+        }) {
+            points = Array(points[gap...])
+        }
         guard let first = points.first, let last = points.last else { return .notEnoughData(sessions: 0, weeks: 0) }
         let sinceLast = now.timeIntervalSince(last.date)
         guard sinceLast <= Double(maxStaleDays) * day else {
@@ -112,7 +190,8 @@ public enum PRProjection {
         let targets = horizons.map { weeks -> Target in
             let date = now.addingTimeInterval(Double(weeks) * week)
             let fitted = gain(weeks)
-            let cap = current * maxWeeklyGain * Double(weeks)
+            let cap = current * weeklyCap(e1RM: current, context: context, historyWeeks: spanWeeks)
+                * Double(weeks) * horizonDiscount(weeks)
             let g = min(fitted, cap)
             let value = current + g
             // Wider the further out, relative to how much history there is.

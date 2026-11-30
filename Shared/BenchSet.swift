@@ -108,6 +108,8 @@ final class BenchSet {
     var exercise: Exercise { Exercise(stored: exerciseRaw) }
 
     var firstRepMCV: Double? { record.firstRepMCV }
+
+    var isTestedMax: Bool { isManualEntry && reps == 1 && spottedReps == 0 && lastRepWasMax }
     var totalReps: Int { reps + spottedReps }
     /// MCVs of the clean reps only.
     var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }

@@ -11,6 +11,7 @@ struct HistoryView: View {
     @State private var filter = HistoryFilter.all
     @State private var loadFilter: Double?
     @State private var showingAdd = false
+    @State private var addKind = HistoryManualSetSheet.Kind.set
 
     private var filtered: [BenchSet] {
         sets.filter { s in
@@ -45,16 +46,22 @@ struct HistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { filterMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    Menu {
+                        Button("Log a set", systemImage: "square.and.pencil") { addKind = .set; showingAdd = true }
+                        Button("Log a tested max", systemImage: "trophy") { addKind = .testedMax; showingAdd = true }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add")
                         .accessibilityLabel("Log a set")
                 }
             }
             .onAppear {
                 // `-logSet` opens the manual-entry sheet on launch (for screenshots).
-                if ProcessInfo.processInfo.arguments.contains("-logSet") { showingAdd = true }
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-logSet") { showingAdd = true }
+                if args.contains("-logMax") { addKind = .testedMax; showingAdd = true }
             }
-            .sheet(isPresented: $showingAdd) {
-                HistoryManualSetSheet(defaultWeight: 225)
+            .sheet(isPresented: $showingAdd, onDismiss: { addKind = .set }) {
+                HistoryManualSetSheet(defaultWeight: 225, kind: addKind)
             }
         }
     }

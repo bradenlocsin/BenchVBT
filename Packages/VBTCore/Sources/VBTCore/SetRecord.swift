@@ -95,6 +95,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         spottedEditedAt = try c.decodeIfPresent(Date.self, forKey: .spottedEditedAt)
     }
 
+    /// A tested one-rep max logged by hand: a single the lifter says was all they had. The
+    /// estimator treats it as near ground truth (see `StrengthEstimator`).
+    public var isTestedMax: Bool { isManualEntry && reps == 1 && spottedReps == 0 && lastRepWasMax }
+
     /// Clean + spotted reps — every rep the bar went up.
     public var totalReps: Int { reps + spottedReps }
 
