@@ -279,7 +279,7 @@ struct TrendsLoadTrackerCard: View {
                         .clipShape(Capsule())
                         .annotation(position: .top, spacing: 2) {
                             Text(d.isManualOnly ? "" : "\(d.reps)")
-                                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                                .scaledSystemFont(size: 9, weight: .semibold, design: .rounded, relativeTo: .caption2)
                                 .foregroundStyle(.secondary)
                         }
                 }

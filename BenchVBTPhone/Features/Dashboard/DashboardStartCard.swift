@@ -75,7 +75,7 @@ struct DashboardStartCard: View {
                     Spacer(minLength: 0)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(Fmt.weight(weight))
-                            .font(.heroNumber)
+                            .heroNumberFont()
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .animation(.snappy(duration: 0.2), value: weight)
@@ -181,7 +181,7 @@ struct DashboardLiveCard: View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(live.repCount)")
-                            .font(.system(size: 72, weight: .heavy, design: .rounded))
+                            .scaledSystemFont(size: 72, weight: .heavy, design: .rounded, relativeTo: .largeTitle)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .animation(.snappy, value: live.repCount)

@@ -1,4 +1,5 @@
 import Charts
+import SwiftData
 import SwiftUI
 import VBTCore
 
@@ -42,7 +43,7 @@ struct SetDetailView: View {
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(Fmt.weight(set.weightLb))
-                    .font(.heroNumber)
+                    .heroNumberFont()
                 Text("lb")
                     .font(.system(.title3, design: .rounded, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -51,7 +52,7 @@ struct SetDetailView: View {
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 2)
                 Text("\(set.reps)")
-                    .font(.heroNumber)
+                    .heroNumberFont()
                 Text(set.reps == 1 ? "rep" : "reps")
                     .font(.system(.title3, design: .rounded, weight: .semibold))
                     .foregroundStyle(.secondary)

@@ -29,14 +29,46 @@ enum Theme {
 
 // MARK: - Typography
 
+// Fonts are tied to text styles so they follow Dynamic Type. At the default text size each one
+// matches the fixed size it used to have (title = 28, footnote = 13, caption2 = 11).
 extension Font {
-    /// Hero numerals (e.g. today's best MCV).
+    /// Hero numerals at a fixed 56 pt. Doesn't scale with Dynamic Type: prefer `.heroNumberFont()`.
     static let heroNumber = Font.system(size: 56, weight: .bold, design: .rounded)
     /// Stat-tile numerals.
-    static let statNumber = Font.system(size: 28, weight: .bold, design: .rounded)
-    static let statUnit = Font.system(size: 13, weight: .semibold, design: .rounded)
+    static let statNumber = Font.system(.title, design: .rounded, weight: .bold)
+    static let statUnit = Font.system(.footnote, design: .rounded, weight: .semibold)
     /// Small all-caps label above a value.
-    static let eyebrow = Font.system(size: 11, weight: .semibold).width(.expanded)
+    static let eyebrow = Font.system(.caption2, weight: .semibold).width(.expanded)
+}
+
+/// A system font of a custom point size that still scales with Dynamic Type, tracking `textStyle`.
+/// For sizes no text style has (hero numerals, chart labels).
+private struct ScaledSystemFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design, relativeTo textStyle: Font.TextStyle) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: textStyle)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+
+extension View {
+    func scaledSystemFont(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default,
+                          relativeTo textStyle: Font.TextStyle = .body) -> some View {
+        modifier(ScaledSystemFont(size: size, weight: weight, design: design, relativeTo: textStyle))
+    }
+
+    /// Hero numerals (e.g. today's best MCV): 56 pt at the default text size, scaling like Large Title.
+    func heroNumberFont() -> some View {
+        scaledSystemFont(size: 56, weight: .bold, design: .rounded, relativeTo: .largeTitle)
+    }
 }
 
 // MARK: - Velocity zones
@@ -223,7 +255,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: systemImage)
-                .font(.system(size: 40, weight: .semibold))
+                .scaledSystemFont(size: 40, weight: .semibold, relativeTo: .largeTitle)
                 .foregroundStyle(Theme.accentGradient)
             Text(title).font(.headline)
             Text(message)

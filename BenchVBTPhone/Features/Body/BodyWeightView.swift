@@ -189,7 +189,7 @@ private struct BodyHeroCard: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(BodyFmt.lb(latest.weightLb))
-                        .font(.heroNumber)
+                        .heroNumberFont()
                         .foregroundStyle(Theme.accentGradient)
                         .monospacedDigit()
                         .contentTransition(.numericText())
@@ -338,7 +338,7 @@ struct BodyStrengthCard: View {
                 ForEach(marks, id: \.label) { m in
                     VStack(spacing: 4) {
                         Rectangle().fill(Color.secondary.opacity(0.5)).frame(width: 1.5, height: 12)
-                        Text(m.label).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary).fixedSize()
+                        Text(m.label).scaledSystemFont(size: 9, weight: .medium, relativeTo: .caption2).foregroundStyle(.secondary).fixedSize()
                     }
                     .position(x: x(m.x), y: 18)
                 }

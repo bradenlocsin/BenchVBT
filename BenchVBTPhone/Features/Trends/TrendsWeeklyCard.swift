@@ -62,10 +62,14 @@ struct TrendsWeeklyCard: View {
                     .foregroundStyle(w.start == current ? AnyShapeStyle(Theme.accentGradient)
                                                         : AnyShapeStyle(Theme.accent.opacity(0.35)))
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .accessibilityLabel("Week of \(w.start.formatted(.dateTime.month(.wide).day()))")
+                    .accessibilityValue("\(Fmt.volume(w.volume)) pounds, \(w.sets) sets, \(w.reps) reps")
             }
             if weeks.count > 1 {
                 RuleMark(y: .value("Average", average))
                     .foregroundStyle(Color.secondary.opacity(0.6))
+                    .accessibilityLabel("Weekly average")
+                    .accessibilityValue("\(Fmt.volume(average)) pounds")
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                     .annotation(position: .top, alignment: .trailing, spacing: 2) {
                         Text("avg")

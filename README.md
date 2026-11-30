@@ -38,13 +38,15 @@ and falls back to 100 Hz otherwise. It was developed and tested on an Apple Watc
 
 ## Overview
 
-Velocity-based training for bench press on Apple Watch. The wrist moves with the bar, so
-wrist vertical velocity ≈ bar velocity. The watch counts reps, shows mean concentric
+Velocity-based training on Apple Watch for bench press, squat, overhead press, deadlift, lat
+pulldown and curls (see [Lifts](#lifts) for how far each one is tested). The wrist moves with
+the bar, so wrist vertical velocity ≈ bar velocity. The watch counts reps, shows mean concentric
 velocity (MCV) per rep, and buzzes hard when velocity drops past your target.
 
 A companion **iPhone app** receives every set from the watch and presents it: Today
 (session summary, rep-by-rep velocity chart), History (by day, set detail, manual sets),
-Trends (estimated 1RM from your load–velocity profile, weight tracker for 225, weekly volume)
+Trends (estimated 1RM from your load–velocity profile, a weight tracker for any weight you
+pick, weekly volume)
 and Settings (threshold synced to the watch, CSV export).
 
 - Standalone watchOS app, deployment target **watchOS 26.0**, `$(ARCHS_STANDARD)` (includes
@@ -119,20 +121,22 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 
 ## Using it
 
-- **Setup page:** turn the Digital Crown to set the weight (5 lb steps, default 225), then
+- **Setup page:** turn the Digital Crown to set the weight (5 lb steps; each lift remembers its own
+  weight, starting from a per-lift default such as 225 for bench or 95 for overhead press), then
   **Start Set**. The first Start Set begins a Traditional Strength Training workout. It keeps
   running between sets (rest included) until **End Workout**, which saves it to Health.
 - **Hold still for a moment after unracking** before the first rep. The detector learns the
   accelerometer's bias while you're still.
 - **Live screen:** rep count, last rep MCV, % below the best rep of this set. Each rep gets a
-  click. When a rep is ≥ threshold below the best rep *and* the last two reps average ≥ threshold
+  rising double tap (`.directionUp`). When a rep is ≥ threshold below the best rep *and* the last two reps average ≥ threshold
   below it (so one misread rep can't trigger it), the watch plays `.failure` + `.stop` (tripled
   the first time) and the screen turns red: **TARGET HIT**. Bench and squat only.
 - **End Set** saves date, weight, reps, per-rep MCV / peak / duration, best MCV and velocity
   loss (last rep vs best).
 - **History** (swipe down): sets grouped by day; tap a set for per-rep numbers.
-  **225 Tracker** lists every 225 set with reps, best MCV and first-rep MCV, plus the change in
-  first-rep MCV vs the previous 225 set and a chart. Faster first reps at the same weight =
+  **225 Tracker** lists every bench set at exactly 225 lb with reps, best MCV and first-rep
+  MCV, plus the change in first-rep MCV vs the previous 225 set and a chart. (On the phone,
+  Trends ▸ **Weight tracker** does the same for any lift and any weight you pick.) Faster first reps at the same weight =
   progress even when reps plateau. Sets logged by hand (History ▸ +) count toward rep PRs too,
   so you can add lifts from before you installed the app.
 - **Settings** (swipe down again): target 15–40%, debug dump toggle.
@@ -204,7 +208,7 @@ mean absolute error and Bland-Altman limits against the app's CSV export
    wrist bone):
    - light and fast (~60%, 5 reps)
    - moderate (~75%, to ~20% velocity loss)
-   - heavy, near failure (your 225 set), including at least one grinder
+   - heavy, near failure, including at least one grinder
    - optional: a set with 1 s paused reps
 4. **Pull the data:** `./pull-debug.sh` → `debug-dumps/<time>/set-*/` containing
    `motion200.csv` (t, user accel, gravity, a_up), `accel800.csv`, `events.csv` (segment

@@ -13,8 +13,9 @@ let round = args.contains("--round")
 
 let S: CGFloat = 1024
 let cs = CGColorSpace(name: CGColorSpace.displayP3)!
+// noneSkipLast = no alpha channel: the App Store rejects app icons that have one (ITMS-90717).
 guard let ctx = CGContext(data: nil, width: Int(S), height: Int(S), bitsPerComponent: 8, bytesPerRow: 0,
-                          space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { exit(1) }
+                          space: cs, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { exit(1) }
 
 func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
     CGColor(colorSpace: cs, components: [r, g, b, a])!
