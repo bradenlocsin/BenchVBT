@@ -119,6 +119,27 @@ struct RealDataTests {
         #expect(worstDelay(samples, .latPulldown) < 3.5)
     }
 
+    // Day 2: settling under the thigh pad before rep 1 read as a short 0.15 m pull and was
+    // counted (9 vs 8). Real pulls on this set are 0.36–0.71 m.
+    @Test func latPulldownSettleIsNotARep() throws {
+        let (reps, live) = run(try load("real-pulldown-200x8-settle"), .latPulldown)
+        #expect(reps.count == 8, "0.15 m minimum: 9")
+        #expect(live.count == 8)
+        for r in reps { #expect(r.concentricDisplacement >= 0.3, "rep \(r.index) ROM \(r.concentricDisplacement)") }
+    }
+
+    // One-arm preacher curls: the lowering integrates short (0.29–0.51× the chord) while the
+    // lifts read 0.8–0.9×, so reps 3 and 6 found no return to pair with (6 vs 8).
+    @Test func oneArmCurlCountsEveryRep() throws {
+        let url = try #require(Bundle.module.url(forResource: "real-curl-one-arm-8", withExtension: "csv", subdirectory: "Fixtures"))
+        let arc = DebugTrace.arcSamples(csv: try String(contentsOf: url, encoding: .utf8))
+        let d = ArcRepDetector(config: try #require(Exercise.curl.arcConfig))
+        let live = d.process(arc)
+        d.flush()
+        #expect(d.reps.count == 8, "full rise check on the lowering: 6")
+        #expect(live.count == 8)
+    }
+
     // Warm-up preacher curls: the arm shook for ~8 s before getting set on the pad, and that
     // read as 2 extra reps (10 vs 8). Those "reps" rose 0.31× and 2.0× the height a forearm
     // turning that far can make; real curls rise 0.56–1.08×.

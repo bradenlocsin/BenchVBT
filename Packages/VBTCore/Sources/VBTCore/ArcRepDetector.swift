@@ -40,6 +40,10 @@ public struct ArcDetectorConfig: Sendable, Codable, Equatable {
     /// whole arm moved, or the hinge axis wasn't learned yet).
     public var minRiseFraction: Double = 0.4
     public var maxRiseFraction: Double = 1.5
+    /// Looser floor for the lowering, which only has to confirm the hand came back down (the
+    /// lift already passed the full check). One-arm preacher curls integrate the lowering short:
+    /// 0.29–0.51 × the chord while their lifts read 0.8–0.9×, so two reps went unpaired.
+    public var minReturnRiseFraction: Double = 0.25
     /// The return phase must sweep at least this fraction of the lift.
     public var minReturnRatio: Double = 0.4
     /// A phase is over once the hinge speed stays below this (rad/s) for `quietDuration`.
@@ -174,9 +178,9 @@ public final class ArcRepDetector {
         }
 
         func isLift(_ w: Sweep) -> Bool { config.liftIsUp ? w.rise > 0 : w.rise < 0 }
-        func plausibleRise(_ w: Sweep) -> Bool {
+        func plausibleRise(_ w: Sweep, minFraction: Double? = nil) -> Bool {
             let chord = 2 * config.limbLength * sin(min(w.angle, .pi) / 2)
-            return abs(w.rise) >= config.minRiseFraction * chord && abs(w.rise) <= config.maxRiseFraction * chord
+            return abs(w.rise) >= (minFraction ?? config.minRiseFraction) * chord && abs(w.rise) <= config.maxRiseFraction * chord
         }
         func valid(_ w: Sweep) -> Bool {
             let deg = w.angle * 180 / .pi
@@ -186,7 +190,7 @@ public final class ArcRepDetector {
                 && w.purity >= config.minAxisPurity
         }
         func returns(_ r: Sweep, for l: Sweep) -> Bool {
-            r.sign != l.sign && !isLift(r) && abs(r.rise) >= config.minRise && plausibleRise(r) && r.angle >= config.minReturnRatio * l.angle && r.purity >= config.minAxisPurity
+            r.sign != l.sign && !isLift(r) && abs(r.rise) >= config.minRise && plausibleRise(r, minFraction: config.minReturnRiseFraction) && r.angle >= config.minReturnRatio * l.angle && r.purity >= config.minAxisPurity
         }
 
         var out: [RepResult] = []

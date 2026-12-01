@@ -126,7 +126,9 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .latPulldown:
             c.invertVertical = true
             c.concentricFirst = true
-            c.minConcentricDisplacement = 0.15
+            // Real pulls cover 0.36–1.1 m. Settling under the thigh pad before rep 1 reads as a
+            // short 0.15–0.25 m pull and was counted as an extra rep (2026-11-30 gym test).
+            c.minConcentricDisplacement = 0.30
             c.maxWristRotationDegrees = 50
         case .row:
             // Bent-over barbell or one-arm dumbbell row: the hand rises on the pull. Seated
