@@ -46,6 +46,10 @@ public struct ArcDetectorConfig: Sendable, Codable, Equatable {
     public var minReturnRiseFraction: Double = 0.25
     /// The return phase must sweep at least this fraction of the lift.
     public var minReturnRatio: Double = 0.4
+    /// A lift that stalls at the sticking point for up to this long (s) and then finishes is
+    /// still one lift. The 8th rep of a preacher-curl set (2026-12-04) went up 63°, stalled 0.3 s,
+    /// then finished another 84°.
+    public var maxStallDuration: Double = 1.5
     /// A phase is over once the hinge speed stays below this (rad/s) for `quietDuration`.
     public var quietRate: Double = 0.35
     public var quietDuration: Double = 0.25
@@ -154,27 +158,32 @@ public final class ArcRepDetector {
         let phases = Self.splitAtPauses(SegmentAnalyzer.findPhases(v: s, t: t, noise: noise), s: s, t: t, config: config)
         guard !phases.isEmpty else { return [] }
 
-        var sweeps: [Sweep] = []
-        for (k, p) in phases.enumerated() where p.end - p.start >= 2 {
-            let mag = s[p.start...p.end].map { abs($0) }
-            let (lo, hi) = SegmentAnalyzer.trimNearZero(mag, fraction: 0.05, floor: 0.05)
-            let a = p.start + lo, b = p.start + hi
-            guard b - a >= 2 else { continue }
-            let angle = Integrate.trapz(Array(mag[lo...hi]), t[a...b])
+        func makeSweep(_ a: Int, _ b: Int, sign: Int, closed: Bool) -> Sweep {
+            let mag = s[a...b].map { abs($0) }
+            let angle = Integrate.trapz(mag, t[a...b])
             var energyAxis = 0.0, energyAll = 0.0
             for i in a...b { energyAxis += raw[i] * raw[i]; energyAll += win[i].rotationRate.dot(win[i].rotationRate) }
             // Hand height change between the two zero-velocity points.
             var v = Integrate.cumulative(win[a...b].map(\.a)[...], t[a...b])
             Integrate.detrendToZeroEnds(&v, t[a...b])
             let rise = Integrate.trapz(v, t[a...b])
+            return Sweep(start: a, end: b, sign: sign, angle: angle, duration: t[b] - t[a],
+                         peak: mag.max() ?? 0, purity: energyAll > 0 ? energyAxis / energyAll : 0,
+                         rise: rise, closed: closed, tStart: t[a], tEnd: t[b])
+        }
+
+        var sweeps: [Sweep] = []
+        for (k, p) in phases.enumerated() where p.end - p.start >= 2 {
+            let mag = s[p.start...p.end].map { abs($0) }
+            let (lo, hi) = SegmentAnalyzer.trimNearZero(mag, fraction: 0.05, floor: 0.05)
+            let a = p.start + lo, b = p.start + hi
+            guard b - a >= 2 else { continue }
             // Over once a later sweep exists, or the hinge has been quiet long enough.
             var closed = final || k < phases.count - 1
             if !closed, let lastMoving = (p.start...p.end).last(where: { abs(s[$0]) >= config.quietRate }) {
                 closed = t1 - t[lastMoving] >= config.quietDuration
             }
-            sweeps.append(Sweep(start: a, end: b, sign: p.sign, angle: angle, duration: t[b] - t[a],
-                                peak: mag.max() ?? 0, purity: energyAll > 0 ? energyAxis / energyAll : 0,
-                                rise: rise, closed: closed, tStart: t[a], tEnd: t[b]))
+            sweeps.append(makeSweep(a, b, sign: p.sign, closed: closed))
         }
 
         func isLift(_ w: Sweep) -> Bool { config.liftIsUp ? w.rise > 0 : w.rise < 0 }
@@ -191,6 +200,19 @@ public final class ArcRepDetector {
         }
         func returns(_ r: Sweep, for l: Sweep) -> Bool {
             r.sign != l.sign && !isLift(r) && abs(r.rise) >= config.minRise && plausibleRise(r, minFraction: config.minReturnRiseFraction) && r.angle >= config.minReturnRatio * l.angle && r.purity >= config.minAxisPurity
+        }
+
+        // A grinder stalls at the sticking point and then finishes: one lift, split by the pause
+        // into two same-way sweeps. Join them when the second half isn't a lift on its own and
+        // the joined sweep is one. (A setup move, a pause, then a full rep stays two sweeps.)
+        var j = 0
+        while j + 1 < sweeps.count {
+            let a = sweeps[j], b = sweeps[j + 1]
+            if a.sign == b.sign, b.tStart - a.tEnd <= config.maxStallDuration, !(isLift(b) && valid(b)) {
+                let joined = makeSweep(a.start, b.end, sign: a.sign, closed: b.closed)
+                if isLift(joined), valid(joined) { sweeps[j] = joined; sweeps.remove(at: j + 1); continue }
+            }
+            j += 1
         }
 
         var out: [RepResult] = []

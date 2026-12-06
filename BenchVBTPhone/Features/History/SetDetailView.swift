@@ -17,6 +17,9 @@ struct SetDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
                 header(m)
+                if set.exercise.pickerLift.oneArmVariant != nil {
+                    armsCard
+                }
                 if m.hasVelocity {
                     chartCard(m)
                     statsCard(m)
@@ -134,6 +137,30 @@ struct SetDetailView: View {
                              caption: "If taken to failure")
                 }
             }
+        }
+    }
+
+    // MARK: One arm / both arms
+
+    /// For lifts done either way: fix a set logged with the wrong arms choice. One-arm sets are
+    /// their own lift, so this moves the set between the two lifts' 1RMs, PRs and trends.
+    private var armsCard: some View {
+        let oneArm = Binding(get: { set.exercise.isOneArm }, set: { on in
+            set.setExercise(set.exercise.withOneArm(on))
+            try? modelContext.save()
+            PhoneSync.shared.send([set])
+        })
+        return Card {
+            Toggle(isOn: oneArm.animation(.snappy)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("One arm at a time").font(.subheadline.weight(.semibold))
+                    Text("One-arm sets get their own 1RM, PRs and trends. The weight is what one arm moved.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Theme.accent)
         }
     }
 

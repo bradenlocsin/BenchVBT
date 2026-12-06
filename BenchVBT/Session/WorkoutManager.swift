@@ -19,6 +19,20 @@ final class WorkoutManager: NSObject {
 
     private(set) var isRunning = false
     private(set) var lastError: String?
+    /// Recent workout events ("HH:mm:ss message"), copied into each set's debug dump so a
+    /// workout that ended between sets still shows up.
+    @ObservationIgnored private(set) var log: [String] = []
+
+    private func note(_ message: String) {
+        log.append(Self.clock.string(from: .now) + " " + message)
+        if log.count > 20 { log.removeFirst(log.count - 20) }
+    }
+
+    static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
     /// Called when the workout ends without "End Workout" (Control Center, another workout
     /// app, or a HealthKit failure), so a set in progress can be saved.
     @ObservationIgnored var onEndedExternally: (() -> Void)?
@@ -42,11 +56,26 @@ final class WorkoutManager: NSObject {
             try await starting.value
             return
         }
+        // A session left behind by a start that failed halfway (it exists but never got
+        // running) would block every later start and keep sets at 100 Hz: clear it first.
+        if let stale = session, !isRunning {
+            note("clearing a workout that never started (state \(stale.state.rawValue))")
+            session = nil
+            builder?.discardWorkout()
+            builder = nil
+            if stale.state != .ended { stale.end() }
+        }
         guard session == nil else { return }
         let task = Task { try await self.beginSession() }
         starting = task
         defer { starting = nil }
-        try await task.value
+        do {
+            try await task.value
+            note("workout started")
+        } catch {
+            note("workout start failed: \(error.localizedDescription)")
+            throw error
+        }
     }
 
     private func beginSession() async throws {
@@ -63,7 +92,18 @@ final class WorkoutManager: NSObject {
 
         let start = Date()
         session.startActivity(with: start)
-        try await builder.beginCollection(at: start)
+        do {
+            try await builder.beginCollection(at: start)
+        } catch {
+            // Don't leave a half-started session behind (see `startIfNeeded`).
+            if self.session === session {
+                self.session = nil
+                self.builder = nil
+            }
+            session.end()
+            builder.discardWorkout()
+            throw error
+        }
         isRunning = true
         lastError = nil
     }
@@ -94,6 +134,7 @@ final class WorkoutManager: NSObject {
             return
         }
         guard let recovered else { return }
+        note("recovered workout in state \(recovered.state.rawValue)")
         let builder = recovered.associatedWorkoutBuilder()
         builder.dataSource = HKLiveWorkoutDataSource(healthStore: store,
                                                      workoutConfiguration: recovered.workoutConfiguration)
@@ -130,6 +171,7 @@ final class WorkoutManager: NSObject {
         self.session = nil
         self.builder = nil
         isRunning = false
+        note("workout ended (End Workout)")
         session.end()
         if let builder { await finish(builder) }
     }
@@ -148,6 +190,7 @@ final class WorkoutManager: NSObject {
     fileprivate func sessionEnded(_ ended: HKWorkoutSession, error: Error?) {
         guard ended === session else { return } // already handled by `end()`
         if let error { lastError = error.localizedDescription }
+        note("workout ended outside the app (state \(ended.state.rawValue))" + (error.map { ": \($0.localizedDescription)" } ?? ""))
         let builder = self.builder
         session = nil
         self.builder = nil

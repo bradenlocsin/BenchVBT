@@ -9,12 +9,11 @@ struct DashboardStartCard: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
-    @AppStorage("start.exercise") private var exerciseRaw = Exercise.benchPress.rawValue
-    /// Remembered per lift (bench keeps the original key).
-    @State private var weight: Double = UserDefaults.standard.object(forKey: "start.weightLb") as? Double ?? 225
+    @AppStorage(NextSetStore.exerciseKey) private var exerciseRaw = Exercise.benchPress.rawValue
+    /// Remembered per lift (see `NextSetStore`).
+    @State private var weight: Double = NextSetStore.weight(for: NextSetStore.exercise)
 
     private var exercise: Exercise { Exercise(stored: exerciseRaw) }
-    private static func weightKey(_ e: Exercise) -> String { e == .benchPress ? "start.weightLb" : "start.weightLb.\(e.rawValue)" }
 
     var body: some View {
         Group {
@@ -28,8 +27,9 @@ struct DashboardStartCard: View {
         }
         .animation(.snappy, value: sync.live?.phase)
         .onAppear { sync.pingWatch() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { sync.pingWatch() } }
-        .onChange(of: exerciseRaw) { _, _ in loadWeight() }
+        // The lock-screen buttons may have changed the weight while the app was in the background.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { sync.pingWatch(); loadWeight() } }
+        .onChange(of: exerciseRaw) { _, _ in loadWeight(); LockScreenActivity.shared.nextSetChanged() }
         .onAppear(perform: loadWeight)
     }
 
@@ -37,11 +37,12 @@ struct DashboardStartCard: View {
 
     private func setWeight(_ w: Double) {
         weight = w
-        UserDefaults.standard.set(w, forKey: Self.weightKey(exercise))
+        NextSetStore.setWeight(w, for: exercise)
+        LockScreenActivity.shared.nextSetChanged()
     }
 
     private func loadWeight() {
-        weight = UserDefaults.standard.object(forKey: Self.weightKey(exercise)) as? Double ?? exercise.defaultWeightLb
+        weight = NextSetStore.weight(for: exercise)
     }
 
     private var startCard: some View {
@@ -52,14 +53,14 @@ struct DashboardStartCard: View {
                         .font(.eyebrow)
                         .foregroundStyle(Theme.accent)
                     Menu {
-                        Picker("Lift", selection: $exerciseRaw) {
-                            ForEach(Exercise.allCases) { e in
+                        Picker("Lift", selection: liftSelection) {
+                            ForEach(Exercise.pickerCases) { e in
                                 Text(e.isBeta ? "\(e.name) (beta)" : e.name).tag(e.rawValue)
                             }
                         }
                     } label: {
                         HStack(spacing: 3) {
-                            Text(exercise.name)
+                            Text(exercise.pickerLift.name)
                             Image(systemName: "chevron.up.chevron.down").font(.caption2)
                         }
                         .font(.caption.weight(.semibold))
@@ -69,6 +70,14 @@ struct DashboardStartCard: View {
                     Text(exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))%" : "Speed only")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                }
+
+                if exercise.pickerLift.oneArmVariant != nil {
+                    Picker("Arms", selection: oneArmSelection) {
+                        Text("Both arms").tag(false)
+                        Text("One arm").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 HStack(spacing: 16) {
@@ -126,6 +135,20 @@ struct DashboardStartCard: View {
                 }
             }
         }
+    }
+
+    /// The lift picker lists two-arm lifts only; re-picking the same lift keeps the arms choice.
+    private var liftSelection: Binding<String> {
+        Binding(get: { exercise.pickerLift.rawValue }, set: { raw in
+            let picked = Exercise(stored: raw)
+            if picked != exercise.pickerLift { exerciseRaw = picked.rawValue }
+        })
+    }
+
+    /// One-arm sets are their own lift (see `Exercise.curlOneArm`), so the 1RM and PRs don't
+    /// mix them with two-arm sets. The weight is remembered for each.
+    private var oneArmSelection: Binding<Bool> {
+        Binding(get: { exercise.isOneArm }, set: { exerciseRaw = exercise.withOneArm($0).rawValue })
     }
 
     private var canStart: Bool { sync.isPaired || DemoData.isRequested }

@@ -16,13 +16,18 @@ public struct LiveSetState: Codable, Sendable, Equatable {
     public var rackIt: Bool
     public var repMCVs: [Double]
     public var startedAt: Date?
+    /// When the watch's workout last ended (End Workout, Control Center, or a failure); nil
+    /// while one is running or a set has started since. The phone closes its Lock Screen card
+    /// on it. nil from older watch builds.
+    public var workoutEndedAt: Date?
     /// When the watch produced this snapshot.
     public var sentAt: Date
 
     public init(phase: Phase, weightLb: Double, repCount: Int = 0, lastMCV: Double? = nil,
                 bestMCV: Double? = nil, dropPercent: Double? = nil, thresholdPercent: Double = 20,
                 rackIt: Bool = false, repMCVs: [Double] = [], startedAt: Date? = nil, sentAt: Date = .now,
-                exercise: Exercise? = nil) {
+                exercise: Exercise? = nil, workoutEndedAt: Date? = nil) {
+        self.workoutEndedAt = workoutEndedAt
         self.phase = phase
         self.exercise = exercise
         self.weightLb = weightLb

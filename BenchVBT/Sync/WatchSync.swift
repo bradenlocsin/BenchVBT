@@ -145,7 +145,7 @@ final class WatchSync: NSObject {
                 let target = info[SyncProtocol.endSetStartedAtKey] as? Date
                 let current = SetSession.shared.currentSetStart
                 let matches = target == nil || current.map { abs($0.timeIntervalSince(target!)) < 1 } ?? false
-                if matches, let context = container?.mainContext { SetSession.shared.endSet(context: context) }
+                if matches, let context = container?.mainContext { SetSession.shared.endSet(context: context, origin: "iPhone") }
             case .ping:
                 SetSession.shared.publishLive()
             }

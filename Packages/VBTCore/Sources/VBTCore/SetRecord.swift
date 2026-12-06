@@ -36,6 +36,9 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     /// `reps`, `spottedReps`, `bestMCV` and `velocityLossPercent` together, since marking reps
     /// spotted recomputes all four. nil if never, or from an older build.
     public var spottedEditedAt: Date?
+    /// When the lift was last changed by hand (e.g. a curl marked one-arm on the phone). nil if
+    /// never, or from an older build. The newer edit wins when copies are merged.
+    public var exerciseEditedAt: Date?
 
     /// "Last rep was all I had", false when unknown.
     public var lastRepWasMax: Bool {
@@ -48,8 +51,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
                 bestMCV: Double? = nil, velocityLossPercent: Double? = nil,
                 thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
                 exercise: Exercise = .benchPress, lastRepWasMax: Bool? = false,
-                lastRepWasMaxEditedAt: Date? = nil, spottedEditedAt: Date? = nil) {
+                lastRepWasMaxEditedAt: Date? = nil, spottedEditedAt: Date? = nil,
+                exerciseEditedAt: Date? = nil) {
         self.id = id
+        self.exerciseEditedAt = exerciseEditedAt
         self.spottedEditedAt = spottedEditedAt
         self.lastRepWasMaxIfKnown = lastRepWasMax
         self.lastRepWasMaxEditedAt = lastRepWasMaxEditedAt
@@ -71,6 +76,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
         case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
         case lastRepWasMaxIfKnown = "lastRepWasMax", lastRepWasMaxEditedAt, spottedEditedAt
+        case exerciseEditedAt
     }
 
     /// Tolerates records from older builds (no `spottedReps`, `lastRepWasMax`).
@@ -93,6 +99,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         lastRepWasMaxIfKnown = try c.decodeIfPresent(Bool.self, forKey: .lastRepWasMaxIfKnown)
         lastRepWasMaxEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastRepWasMaxEditedAt)
         spottedEditedAt = try c.decodeIfPresent(Date.self, forKey: .spottedEditedAt)
+        exerciseEditedAt = try c.decodeIfPresent(Date.self, forKey: .exerciseEditedAt)
     }
 
     /// A tested one-rep max logged by hand: a single the lifter says was all they had. The

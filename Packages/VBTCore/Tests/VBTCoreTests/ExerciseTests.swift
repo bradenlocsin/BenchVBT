@@ -66,6 +66,23 @@ struct ExerciseTests {
         }
     }
 
+    @Test func tBarRowCountsShortPulls() {
+        // T-bar pulls are shorter than a bent-over barbell row: the chest pad or landmine stops them.
+        let rom = 0.25
+        let pulls = [0.4, 0.45, 0.5, 0.6]
+        var pieces: [TraceBuilder.Piece] = [.hold(1.5)]
+        for u in pulls { pieces += Self.liftFirstRep(rom: rom, up: u, down: 0.7, top: 0.3, bottom: 0.5) }
+        pieces.append(.hold(1.0))
+        let r = run(.tBarRow, pieces)
+        #expect(r.all.count == pulls.count)
+        // Looser than the 0.35 m row: the boundary trim is a bigger share of a short, fast pull
+        // (the 0.56 m/s rep reads 0.46). Untuned until there's a real T-bar recording.
+        for (rep, u) in zip(r.all, pulls) {
+            let truth = rom / u
+            #expect(abs(rep.meanConcentricVelocity - truth) / truth < 0.2, "rep \(rep.index): \(rep.meanConcentricVelocity) vs \(truth)")
+        }
+    }
+
     @Test func liftFirstIgnoresUnpairedLift() {
         // Standing up after the last deadlift: a big rise with no lowering after it.
         var pieces: [TraceBuilder.Piece] = [.hold(1.5)]
@@ -105,5 +122,34 @@ struct ExerciseTests {
         dict["exercise"] = "zercher"
         let unknown = SyncProtocol.decode(SetRecord.self, from: try JSONSerialization.data(withJSONObject: dict))
         #expect(unknown?.exercise == .benchPress)
+    }
+
+    // MARK: One arm / both arms
+
+    @Test func oneArmCurlIsItsOwnLiftWithTheSameTracking() throws {
+        let one = Exercise.curlOneArm
+        #expect(one.rawValue == "curl-1arm")
+        #expect(Exercise(stored: "curl-1arm") == .curlOneArm)
+        #expect(one.arcConfig != nil, "tracked with the gyroscope like two-arm curls")
+        #expect(one.defaultMVT == Exercise.curl.defaultMVT)
+        #expect(!one.hasPublishedMVT)
+        #expect(one.defaultWeightLb < Exercise.curl.defaultWeightLb)
+        #expect(one.minWeightLb <= 5)
+        #expect(PRProjection.relativeStrengthRange(one).upperBound
+                < PRProjection.relativeStrengthRange(.curl).upperBound)
+    }
+
+    @Test func armsSwitchMovesBetweenVariants() {
+        #expect(Exercise.curl.withOneArm(true) == .curlOneArm)
+        #expect(Exercise.curlOneArm.withOneArm(false) == .curl)
+        #expect(Exercise.curlOneArm.withOneArm(true) == .curlOneArm)
+        #expect(Exercise.curl.withOneArm(false) == .curl)
+        #expect(Exercise.curlOneArm.pickerLift == .curl)
+        #expect(Exercise.curlOneArm.isOneArm && !Exercise.curl.isOneArm)
+        // Lifts without a one-arm version ignore the switch.
+        #expect(Exercise.benchPress.withOneArm(true) == .benchPress)
+        #expect(Exercise.pickerCases.contains(.curl))
+        #expect(!Exercise.pickerCases.contains(.curlOneArm))
+        #expect(Exercise.pickerCases.count == Exercise.allCases.count - 1)
     }
 }

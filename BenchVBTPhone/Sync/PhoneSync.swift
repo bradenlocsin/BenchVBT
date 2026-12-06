@@ -16,12 +16,18 @@ final class PhoneSync: NSObject {
     /// Last time any set arrived from the watch.
     private(set) var lastReceived: Date? = UserDefaults.standard.object(forKey: "sync.lastReceived") as? Date
     /// The set in progress on the watch (nil when idle or not heard from).
-    private(set) var live: LiveSetState?
+    private(set) var live: LiveSetState? {
+        didSet { if live != oldValue { updateLockScreen(previous: oldValue) } }
+    }
     /// True between tapping "Start on Apple Watch" and the watch reporting in.
-    private(set) var isStarting = false
+    private(set) var isStarting = false {
+        didSet { if isStarting != oldValue { updateLockScreen() } }
+    }
     private(set) var startError: String?
     /// True between tapping "End Set" and the watch reporting the set ended.
-    private(set) var isEnding = false
+    private(set) var isEnding = false {
+        didSet { if isEnding != oldValue { updateLockScreen() } }
+    }
     private(set) var endError: String?
 
     /// Application context is replaced wholesale on every update, so keep the merged dict.
@@ -35,6 +41,18 @@ final class PhoneSync: NSObject {
     @ObservationIgnored private var lastLiveSentAt = Date.distantPast
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private var requestedThisLaunch = false
+
+    private func updateLockScreen(previous: LiveSetState? = nil) {
+        LockScreenActivity.shared.update(live: live, previous: previous, isStarting: isStarting, isEnding: isEnding)
+    }
+
+    /// A lock-screen button can launch the app in the background: give the session a moment to
+    /// come up before sending to the watch.
+    func waitUntilActivated() async {
+        for _ in 0..<20 where WCSession.isSupported() && WCSession.default.activationState != .activated {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
 
     func activate(container: ModelContainer) {
         self.container = container
@@ -232,6 +250,10 @@ final class PhoneSync: NSObject {
            LiveStateFilter.accept(state, lastSentAt: lastLiveSentAt) {
             lastLiveSentAt = state.sentAt
             live = state.isActive ? state : nil
+            // The workout ended on the watch: the session's over, so close the Lock Screen card.
+            if !state.isActive, let ended = state.workoutEndedAt {
+                LockScreenActivity.shared.workoutEnded(at: ended)
+            }
             if state.isActive {
                 isStarting = false
                 startError = nil

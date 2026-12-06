@@ -11,6 +11,9 @@ struct DebugRecorder {
         var source: String
         /// Wall-clock time corresponding to sensor timestamp 0 (boot). Sensor t + this = wall clock.
         var bootReference: Date
+        /// What happened around the set: where it was started and ended from, and workout or
+        /// sensor problems (e.g. why it ran at 100 Hz). "HH:mm:ss message", oldest first.
+        var notes: [String] = []
     }
 
     /// ~10 min of 800 Hz data, then stop recording (keeps memory bounded).

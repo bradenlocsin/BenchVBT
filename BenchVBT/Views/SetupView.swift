@@ -42,6 +42,9 @@ struct SetupView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Lift: \(exercise.name)\(exercise.isBeta ? ", beta" : "")")
                 .accessibilityHint("Choose a different lift")
+                if exercise.pickerLift.oneArmVariant != nil {
+                    armsButton
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text("\(Int(weight))")
                         .font(.system(size: 52, weight: .bold, design: .rounded))
@@ -110,9 +113,10 @@ struct SetupView: View {
         // Give the crown back to the weight after the lift picker closes.
         .onChange(of: pickingExercise) { _, picking in if !picking { weightFocused = true } }
         .sheet(isPresented: $pickingExercise) {
-            List(Exercise.allCases) { e in
+            List(Exercise.pickerCases) { e in
                 Button {
-                    exerciseRaw = e.rawValue
+                    // Re-picking the same lift keeps the arms choice.
+                    if e != exercise.pickerLift { exerciseRaw = e.rawValue }
                     pickingExercise = false
                 } label: {
                     HStack {
@@ -121,13 +125,34 @@ struct SetupView: View {
                             if e.isBeta { Text("Beta").font(.caption2).foregroundStyle(.orange) }
                         }
                         Spacer()
-                        if e == exercise { Image(systemName: "checkmark").foregroundStyle(.green) }
+                        if e == exercise.pickerLift { Image(systemName: "checkmark").foregroundStyle(.green) }
                     }
                 }
             }
             .navigationTitle("Lift")
         }
         .navigationTitle("BenchVBT")
+    }
+
+    /// Both arms ⇄ one arm, for lifts done either way. One-arm sets are kept as their own lift
+    /// so the 1RM and PRs don't mix the two.
+    private var armsButton: some View {
+        Button {
+            exerciseRaw = exercise.withOneArm(!exercise.isOneArm).rawValue
+        } label: {
+            HStack(spacing: 4) {
+                Text(exercise.isOneArm ? "ONE ARM" : "BOTH ARMS")
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: 9, weight: .bold))
+            }
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(.tint.opacity(0.2), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .tint(exercise.isOneArm ? .orange : .blue)
+        .accessibilityLabel(exercise.isOneArm ? "One arm" : "Both arms")
+        .accessibilityHint("Switch between one arm and both arms")
     }
 
     private func loadWeight() {

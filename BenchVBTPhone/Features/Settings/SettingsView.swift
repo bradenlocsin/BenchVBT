@@ -19,6 +19,7 @@ struct SettingsView: View {
             ScrollViewReader { proxy in
                 Form {
                     watchSection
+                    lockScreenSection
                     trainingSection
                     estimateSection
                     SettingsZonesSection().id("zones")
@@ -132,6 +133,19 @@ struct SettingsView: View {
             let r = new.rounded()
             if r != threshold { withAnimation(.snappy) { threshold = r } }
         })
+    }
+
+    @AppStorage(LockScreenActivity.enabledKey) private var lockScreenEnabled = true
+
+    private var lockScreenSection: some View {
+        Section {
+            Toggle("Show sets on Lock Screen", isOn: $lockScreenEnabled)
+                .onChange(of: lockScreenEnabled) { _, on in if !on { LockScreenActivity.shared.endNow() } }
+        } header: {
+            Text("Lock Screen (beta)")
+        } footer: {
+            Text("Starting a set puts it on your Lock Screen and Dynamic Island: live reps and speed with an End Set button, then a rest timer with ±5 lb and Start for the next set. It goes away after 45 minutes of rest, or tap ✕.")
+        }
     }
 
     private var trainingSection: some View {

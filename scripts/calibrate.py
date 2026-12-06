@@ -20,7 +20,7 @@ Usage
     python3 scripts/calibrate.py compare ... --out pairs.csv
 
     # Optional: only count one lift's sets that day (bench, squat, ohp, deadlift, pulldown,
-    # row, curl). Exports from before the exercise column count as bench.
+    # row, tbar-row, curl). Exports from before the exercise column count as bench.
     python3 scripts/calibrate.py compare ... --exercise bench
 
 Calibration CSV (one row per rep; see Docs/calibration-howto.md):

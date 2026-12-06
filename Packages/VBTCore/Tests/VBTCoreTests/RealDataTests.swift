@@ -111,6 +111,18 @@ struct RealDataTests {
         for r in reps.prefix(4) { #expect(r.concentricDisplacement >= 0.35, "rep \(r.index) ROM \(r.concentricDisplacement)") }
     }
 
+    // 200 lb press, 7 reps then a failed 8th (not a rep). Rep 5 was held at lockout ~1.2 s;
+    // leftover drift over the hold read as 3–4 cm of rise, so the top landed at the end of the
+    // hold (3.03 s concentric, MCV 0.13 instead of ~0.24).
+    @Test func overheadPressHeldLockoutEndsAtTheStop() throws {
+        let (reps, live) = run(try load("real-ohp-200x7-hold"), .overheadPress)
+        try #require(reps.count == 7, "the failed 8th must not count")
+        #expect(live.count == 7)
+        let r5 = reps[4]
+        #expect(r5.topTime - r5.bottomTime < 2.0, "rep 5 concentric \(r5.topTime - r5.bottomTime)")
+        #expect(r5.meanConcentricVelocity > 0.2, "rep 5 MCV \(r5.meanConcentricVelocity)")
+    }
+
     @Test func latPulldownBackToBack() throws {
         let samples = try load("real-pulldown-200x8")
         let (reps, live) = run(samples, .latPulldown)
@@ -138,6 +150,31 @@ struct RealDataTests {
         d.flush()
         #expect(d.reps.count == 8, "full rise check on the lowering: 6")
         #expect(live.count == 8)
+    }
+
+    // The same set logged as a one-arm curl uses the same detector.
+    @Test func oneArmCurlLiftCountsTheOneArmSet() throws {
+        let url = try #require(Bundle.module.url(forResource: "real-curl-one-arm-8", withExtension: "csv", subdirectory: "Fixtures"))
+        let arc = DebugTrace.arcSamples(csv: try String(contentsOf: url, encoding: .utf8))
+        let d = ArcRepDetector(config: try #require(Exercise.curlOneArm.arcConfig))
+        _ = d.process(arc)
+        d.flush()
+        #expect(d.reps.count == 8)
+    }
+
+    // Preacher curls, last rep a grinder: it went up 63°, stalled 0.3 s at the sticking point,
+    // then finished another 84°. The pause split it into two sweeps and neither paired (7 vs 8).
+    @Test func curlGrinderWithStallIsOneRep() throws {
+        let url = try #require(Bundle.module.url(forResource: "real-curl-grind-8", withExtension: "csv", subdirectory: "Fixtures"))
+        let arc = DebugTrace.arcSamples(csv: try String(contentsOf: url, encoding: .utf8))
+        let d = ArcRepDetector(config: try #require(Exercise.curl.arcConfig))
+        let live = d.process(arc)
+        d.flush()
+        #expect(d.reps.count == 8, "stalled lift split in two: 7")
+        #expect(live.count == 8)
+        let last = try #require(d.reps.last)
+        #expect(last.concentricDisplacement > 0.7)       // the whole 150°+ lift, not one half
+        #expect(last.meanConcentricVelocity < d.reps[0].meanConcentricVelocity)
     }
 
     // Warm-up preacher curls: the arm shook for ~8 s before getting set on the pad, and that

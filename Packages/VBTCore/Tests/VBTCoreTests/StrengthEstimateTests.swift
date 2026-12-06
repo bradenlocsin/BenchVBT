@@ -66,7 +66,7 @@ struct StrengthEstimateTests {
     }
 
     @Test func pulldownAndRowNeverSolveTheProfile() {
-        for ex in [Exercise.latPulldown, .row, .curl] {
+        for ex in [Exercise.latPulldown, .row, .tBarRow, .curl] {
             let sets = [60.0, 100, 140, 180].map { w in set(w, [1.2 - 0.004 * w], ex: ex) }
             #expect(StrengthEstimator(exercise: ex).profileEstimate(sets) == nil)
             #expect(!ex.hasPublishedMVT)

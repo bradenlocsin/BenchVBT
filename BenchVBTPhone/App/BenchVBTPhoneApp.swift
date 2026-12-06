@@ -11,6 +11,7 @@ struct BenchVBTPhoneApp: App {
         guard storeError == nil else { return }
         DemoData.loadIfRequested(into: container.mainContext)
         PhoneSync.shared.activate(container: container)
+        OneArmBackfill.runIfNeeded(in: container.mainContext)
     }
 
     var body: some Scene {
@@ -39,6 +40,7 @@ enum AppTab: String, Hashable {
 }
 
 struct RootTabView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = AppTab.launchTab
 
     var body: some View {
@@ -60,5 +62,8 @@ struct RootTabView: View {
             }
         }
         .whatsNewOnUpdate()
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { LockScreenActivity.shared.appBecameActive() }
+        }
     }
 }

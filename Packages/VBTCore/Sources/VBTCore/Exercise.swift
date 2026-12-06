@@ -11,7 +11,11 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
     case deadlift
     case latPulldown = "pulldown"
     case row
+    case tBarRow = "tbar-row"
     case curl
+    /// Curls done one arm at a time (the watch arm is the one tracked). Its own lift so its
+    /// 1RM, PRs and trends aren't mixed with two-arm curls: the weight is what one arm moved.
+    case curlOneArm = "curl-1arm"
 
     public var id: String { rawValue }
 
@@ -26,7 +30,9 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .deadlift: "Deadlift"
         case .latPulldown: "Lat Pulldown"
         case .row: "Row (Barbell / DB)"
+        case .tBarRow: "T-Bar Row"
         case .curl: "Curl (Preacher / EZ)"
+        case .curlOneArm: "One-Arm Curl"
         }
     }
 
@@ -38,7 +44,9 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .deadlift: "Deadlift"
         case .latPulldown: "Pulldown"
         case .row: "Row"
+        case .tBarRow: "T-Bar Row"
         case .curl: "Curl"
+        case .curlOneArm: "1-Arm Curl"
         }
     }
 
@@ -61,9 +69,9 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .deadlift: 0.14
         case .latPulldown: 0.45
         // Prone bench pull MVT is ~0.50 m/s (Sánchez-Medina 2014); bent-over rows are similar.
-        case .row: 0.50
+        case .row, .tBarRow: 0.50
         // No established curl MVT; speeds are an estimate from elbow angle × limb length.
-        case .curl: 0.25
+        case .curl, .curlOneArm: 0.25
         }
     }
 
@@ -75,17 +83,48 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .deadlift: 275
         case .latPulldown: 120
         case .row: 135
+        case .tBarRow: 90
         case .curl: 65
+        case .curlOneArm: 30
         }
     }
 
-    public var minWeightLb: Double { self == .latPulldown || self == .row || self == .curl ? 10 : 45 }
+    public var minWeightLb: Double {
+        switch self {
+        case .curlOneArm: 5
+        case .latPulldown, .row, .tBarRow, .curl: 10
+        default: 45
+        }
+    }
+
+    // MARK: One arm / two arms
+
+    /// The one-arm version of this lift, if it has one (shown as a "1 arm" switch, not a
+    /// separate lift in the pickers).
+    public var oneArmVariant: Exercise? { self == .curl ? .curlOneArm : nil }
+
+    /// The two-arm lift this one-arm lift is a version of.
+    public var twoArmVariant: Exercise? { self == .curlOneArm ? .curl : nil }
+
+    public var isOneArm: Bool { twoArmVariant != nil }
+
+    /// The lift as it's listed in a lift picker: one-arm versions fold into their two-arm lift.
+    public var pickerLift: Exercise { twoArmVariant ?? self }
+
+    /// Lifts for a picker. One-arm versions are chosen with the arms switch instead.
+    public static var pickerCases: [Exercise] { allCases.filter { !$0.isOneArm } }
+
+    /// This lift (or its other-arms version) done with one arm or both.
+    public func withOneArm(_ oneArm: Bool) -> Exercise {
+        let base = pickerLift
+        return oneArm ? (base.oneArmVariant ?? base) : base
+    }
 
     /// Single-joint lifts are tracked with the gyroscope (angle around the elbow) instead of
     /// integrating vertical acceleration. nil = the vertical detector.
     public var arcConfig: ArcDetectorConfig? {
         switch self {
-        case .curl: ArcDetectorConfig()
+        case .curl, .curlOneArm: ArcDetectorConfig()
         default: nil
         }
     }
@@ -99,7 +138,9 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .deadlift: "Set your grip, settle, then pull"
         case .latPulldown: "Sit, settle with arms up, then pull"
         case .row: "Hinge over, settle with arms hanging, then row"
+        case .tBarRow: "Hinge over the bar, settle with arms hanging, then row"
         case .curl: "Watch on a curling arm. Settle, then curl"
+        case .curlOneArm: "Curl with the watch arm. Settle, then curl"
         }
     }
 
@@ -130,14 +171,15 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
             // short 0.15–0.25 m pull and was counted as an extra rep (2026-11-30 gym test).
             c.minConcentricDisplacement = 0.30
             c.maxWristRotationDegrees = 50
-        case .row:
-            // Bent-over barbell or one-arm dumbbell row: the hand rises on the pull. Seated
-            // cable rows move horizontally and can't be tracked this way.
+        case .row, .tBarRow:
+            // Bent-over barbell, one-arm dumbbell or T-bar (landmine or chest-supported) row: the
+            // hand rises on the pull. Seated cable rows move horizontally and can't be tracked
+            // this way. T-bar pulls are shorter (~0.25–0.4 m), still well above the floor here.
             c.concentricFirst = true
             c.minConcentricDisplacement = 0.12
             c.minEccentricDisplacement = 0.08
             c.maxWristRotationDegrees = 60
-        case .curl:
+        case .curl, .curlOneArm:
             break // tracked by `arcConfig`
         }
         return c

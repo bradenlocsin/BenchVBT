@@ -63,6 +63,12 @@ public struct RepDetectorConfig: Sendable, Codable, Equatable {
     /// …and the bar rises less than this after it, m (a grinder slows and goes quiet long
     /// before lockout).
     public var lockoutMaxRemainingRise: Double = 0.03
+    /// A quiet stretch that starts with the bar stopped (|v| below this, m/s) is a held
+    /// lockout, and the rise after it may also include leftover integration drift…
+    public var lockoutStoppedVelocity: Double = 0.03
+    /// …of up to this much per second of hold, m/s. (Without it, a 2 s hold overhead read as
+    /// 3–4 cm of "rise" and the top landed at the end of the hold, halving MCV.)
+    public var lockoutHoldDriftRate: Double = 0.04
     /// Below this depth (m) the segment doesn't count as "in a rep" for the check above.
     public var midPressMinDepth: Double = 0.06
     /// Quiet this long → segment ends regardless of the velocity estimate.
@@ -573,8 +579,13 @@ public enum SegmentAnalyzer {
                     if abs(a[k]) < config.stillAccelThreshold { run += 1 } else { run = 0 }
                     if run >= need {
                         let start = k - run + 1
-                        if vc[start - p.start] < config.lockoutVelocityFraction * peakV,
-                           rise[top - p.start] - rise[start - p.start] < config.lockoutMaxRemainingRise {
+                        let vStart = vc[start - p.start]
+                        let remaining = rise[top - p.start] - rise[start - p.start]
+                        var allowed = config.lockoutMaxRemainingRise
+                        if abs(vStart) < config.lockoutStoppedVelocity {
+                            allowed += config.lockoutHoldDriftRate * (t[top] - t[start])
+                        }
+                        if vStart < config.lockoutVelocityFraction * peakV, remaining < allowed {
                             top = max(bottom + 2, start); break
                         }
                     }

@@ -97,6 +97,21 @@ struct SyncRulesTests {
         #expect(!EditSync.incomingWins(localEditedAt: t0, incomingEditedAt: t0.addingTimeInterval(-1)))
     }
 
+    @Test func exerciseEditRoundTripsAndOlderCopiesDecode() throws {
+        let r = SetRecord(date: t0, weightLb: 55, reps: 8, exercise: .curlOneArm, exerciseEditedAt: t0)
+        let data = try #require(SyncProtocol.encode([r]))
+        let back = try #require(SyncProtocol.decode([SetRecord].self, from: data)).first
+        #expect(back?.exercise == .curlOneArm)
+        #expect(back?.exerciseEditedAt == t0)
+        // A copy from before the field existed: never edited.
+        var dict = try #require(try JSONSerialization.jsonObject(with: SyncProtocol.encode(r)!) as? [String: Any])
+        dict["exerciseEditedAt"] = nil
+        let old = SyncProtocol.decode(SetRecord.self, from: try JSONSerialization.data(withJSONObject: dict))
+        #expect(old?.exerciseEditedAt == nil)
+        // The watch resending its unedited copy must not undo a lift change made on the phone.
+        #expect(!EditSync.incomingWins(localEditedAt: t0, incomingEditedAt: nil))
+    }
+
     @Test func spottedEditTimeRoundTrips() throws {
         let r = SetRecord(date: t0, weightLb: 225, reps: 4, spottedReps: 1, spottedEditedAt: t0)
         let data = try #require(SyncProtocol.encode([r]))

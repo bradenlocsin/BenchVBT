@@ -97,7 +97,9 @@ public enum PRProjection {
         case .deadlift: 1.25...2.75
         case .benchPress: 0.75...1.6
         case .overheadPress: 0.5...1.0
-        case .latPulldown, .row, .curl: 0.6...1.25
+        case .latPulldown, .row, .tBarRow, .curl: 0.6...1.25
+        // One arm moves about half of what two do.
+        case .curlOneArm: 0.3...0.65
         }
     }
 

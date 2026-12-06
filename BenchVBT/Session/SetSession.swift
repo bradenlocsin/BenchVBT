@@ -44,6 +44,14 @@ final class SetSession {
     private var setID = UUID()
     private var setStart = Date()
     private var recordDebug = false
+    /// When the workout last ended; cleared when a set starts. Mirrored to the phone.
+    private var workoutEndedAt: Date?
+    /// Debug-dump notes for the set in progress (see `DebugRecorder.Metadata.notes`).
+    private var notes: [String] = []
+
+    private func note(_ message: String) {
+        notes.append(WorkoutManager.clock.string(from: .now) + " " + message)
+    }
     /// Reps from the current pipeline already counted on screen; End Set adds the rest from
     /// the pipeline's authoritative list (callbacks still in flight, frames flushed at stop).
     private var handledFromPipeline = 0
@@ -61,8 +69,14 @@ final class SetSession {
     /// False when the store couldn't be opened: there's nowhere to save a set.
     var hasStore: Bool { container != nil }
 
-    func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool) async {
+    func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool,
+               origin: String = "watch") async {
         guard phase == .idle else { return }
+        // The workout's recent history first: a workout that ended between sets explains a
+        // set that starts at 100 Hz.
+        notes = workout.log.suffix(6).map { "(workout) " + $0 }
+        note("set started from \(origin)")
+        workoutEndedAt = nil
         phase = .starting
         savedSet = nil
         self.exercise = exercise
@@ -81,11 +95,27 @@ final class SetSession {
         let attempt = setID
         publishLive()
 
+        var failure: String?
         do {
             try await workout.requestAuthorization()
             try await workout.startIfNeeded()
         } catch {
-            statusMessage = "Workout failed: \(error.localizedDescription)"
+            failure = error.localizedDescription
+        }
+        // 800 Hz needs a running workout. A start can fail while the last workout is still
+        // shutting down (2026-12-04: a phone-started set, then one from the watch, ran at
+        // 100 Hz), so try once more before settling for 100 Hz.
+        if !workout.isRunning, phase == .starting, setID == attempt {
+            note("workout not running (\(failure ?? "no error")), retrying")
+            try? await Task.sleep(for: .seconds(1.5))
+            if phase == .starting, setID == attempt {
+                do {
+                    try await workout.startIfNeeded()
+                    failure = nil
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
         }
         // End Set (from the phone) can land while HealthKit is still starting. `endSet` has
         // already stopped it (no sensors yet, no reps so nothing saved, phase idle, ended
@@ -93,6 +123,11 @@ final class SetSession {
         guard phase == .starting, setID == attempt else { return }
 
         let useBatched = workout.isRunning && BatchedMotionStreamer.isAvailable
+        if !useBatched {
+            let why = !workout.isRunning ? "workout didn't start" + (failure.map { ": \($0)" } ?? "") : "800 Hz not supported"
+            note("using 100 Hz: \(why)")
+            statusMessage = workout.isRunning ? "100 Hz: 800 Hz not supported" : "Workout didn't start, using 100 Hz"
+        }
         startStreaming(useBatched ? BatchedMotionStreamer() : LegacyMotionStreamer())
         phase = .running
         WKInterfaceDevice.current().play(.start)
@@ -116,7 +151,8 @@ final class SetSession {
         let exercise = Exercise(stored: d.string(forKey: SettingsKeys.exercise))
         let weight = d.object(forKey: SettingsKeys.weight(for: exercise)) as? Double ?? exercise.defaultWeightLb
         let threshold = d.object(forKey: SettingsKeys.threshold) as? Double ?? 20
-        await start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: d.bool(forKey: SettingsKeys.debugDump))
+        await start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: d.bool(forKey: SettingsKeys.debugDump),
+                    origin: "iPhone")
     }
 
     /// The phone's start values arrived after the set had already started (late delivery, or
@@ -146,7 +182,8 @@ final class SetSession {
         }
         return LiveSetState(phase: p, weightLb: weightLb, repCount: repCount, lastMCV: lastMCV, bestMCV: bestMCV,
                             dropPercent: dropPercent, thresholdPercent: thresholdPercent, rackIt: rackIt,
-                            repMCVs: repMCVs, startedAt: phase == .idle ? nil : setStart, exercise: exercise)
+                            repMCVs: repMCVs, startedAt: phase == .idle ? nil : setStart, exercise: exercise,
+                            workoutEndedAt: workoutEndedAt)
     }
 
     /// Mirror the current state to the phone (best effort, only when it's reachable).
@@ -182,6 +219,7 @@ final class SetSession {
 
     private func streamFailed(_ error: Error, kind: MotionSourceKind, setID id: UUID) {
         guard id == setID, phase == .running else { return }
+        note("\(kind.rawValue) stream failed: \(error.localizedDescription)")
         streamer?.stop()
         if kind == .batched {
             // Fall back to 100 Hz. Reps already detected stay counted in the UI, but the new
@@ -232,8 +270,9 @@ final class SetSession {
     }
 
     /// Stops sensors, saves the set (if any reps), writes the debug dump if enabled.
-    func endSet(context: ModelContext) {
+    func endSet(context: ModelContext, origin: String = "watch") {
         guard phase != .idle else { return }
+        note("set ended from \(origin)")
         streamer?.stop()
         streamer = nil
         let finished = pipeline?.finish()
@@ -262,7 +301,8 @@ final class SetSession {
             savedSet = set
             lastSavedAt = .now
         }
-        if let recorder = finished?.recorder {
+        if var recorder = finished?.recorder {
+            recorder.metadata.notes = notes
             do { lastDebugDump = try recorder.write() } catch { statusMessage = "Debug dump failed: \(error.localizedDescription)" }
         }
         phase = .idle
@@ -288,16 +328,19 @@ final class SetSession {
 
     func endWorkout() async {
         await workout.end()
+        workoutEndedAt = .now
+        publishLive()
     }
 
     /// The workout was ended outside the app (Control Center, another workout app) or
     /// HealthKit failed it. Save the set in progress instead of leaving it running with
     /// its sensors cut off.
     private func workoutEndedExternally() {
-        guard phase != .idle else { return }
+        workoutEndedAt = .now
+        guard phase != .idle else { publishLive(); return }
         guard let context = container?.mainContext else { return }
         let before = lastSavedAt
-        endSet(context: context)
+        endSet(context: context, origin: "workout ending outside the app")
         statusMessage = lastSavedAt != before ? "Workout ended — set saved" : "Workout ended"
     }
 }

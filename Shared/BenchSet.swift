@@ -38,6 +38,9 @@ final class BenchSet {
     /// When the spotted-rep count was last changed by hand; the newer edit wins when copies
     /// are merged (see `EditSync`). Added in v1.3; nil = never edited.
     var spottedEditedAt: Date? = nil
+    /// When the lift was last changed by hand (a curl marked one-arm, say); the newer edit wins
+    /// when copies are merged (see `EditSync`). Added in v1.6; nil = never edited.
+    var exerciseEditedAt: Date? = nil
 
     init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
          repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
@@ -67,6 +70,7 @@ final class BenchSet {
                   lastRepWasMax: r.lastRepWasMax)
         lastRepWasMaxEditedAt = r.lastRepWasMaxEditedAt
         spottedEditedAt = r.spottedEditedAt
+        exerciseEditedAt = r.exerciseEditedAt
     }
 
     func update(from r: SetRecord) {
@@ -80,7 +84,11 @@ final class BenchSet {
             bestMCV = r.bestMCV; velocityLossPercent = r.velocityLossPercent
             spottedEditedAt = r.spottedEditedAt
         }
-        exerciseRaw = r.exercise.rawValue
+        // A resent copy that hasn't seen a lift change made here must not undo it.
+        if EditSync.incomingWins(localEditedAt: exerciseEditedAt, incomingEditedAt: r.exerciseEditedAt) {
+            exerciseRaw = r.exercise.rawValue
+            exerciseEditedAt = r.exerciseEditedAt
+        }
         // Not a plain overwrite: a resent copy (or one from an older build) must not undo an
         // edit made here that it hasn't seen yet.
         let merged = LastRepWasMaxSync.merge(local: lastRepWasMax, localEditedAt: lastRepWasMaxEditedAt,
@@ -88,6 +96,12 @@ final class BenchSet {
                                              incomingEditedAt: r.lastRepWasMaxEditedAt)
         if merged.value != lastRepWasMax { lastRepWasMax = merged.value }
         if merged.editedAt != lastRepWasMaxEditedAt { lastRepWasMaxEditedAt = merged.editedAt }
+    }
+
+    /// The user changed the lift on this device (e.g. marked a curl as one-arm).
+    func setExercise(_ e: Exercise, at date: Date = .now) {
+        exerciseRaw = e.rawValue
+        exerciseEditedAt = date
     }
 
     /// The user changed "last rep was all I had" on this device.
@@ -102,7 +116,7 @@ final class BenchSet {
                   velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
                   isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise,
                   lastRepWasMax: lastRepWasMax, lastRepWasMaxEditedAt: lastRepWasMaxEditedAt,
-                  spottedEditedAt: spottedEditedAt)
+                  spottedEditedAt: spottedEditedAt, exerciseEditedAt: exerciseEditedAt)
     }
 
     var exercise: Exercise { Exercise(stored: exerciseRaw) }

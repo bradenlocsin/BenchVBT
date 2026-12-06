@@ -48,6 +48,24 @@ struct AppRelease: Identifiable {
 enum UpdateLog {
     /// Add a new entry at the top for every version bump (MARKETING_VERSION in project.yml).
     static let releases: [AppRelease] = [
+        AppRelease(version: "1.6", changes: [
+            .init(kind: .new, text: "Curls can be logged as one arm or both arms. Pick it with the new switch under the lift on your watch or the Today screen. One-arm curls get their own 1RM, PRs and trends, so they don't drag down your two-arm numbers, and each remembers its own weight. Enter the weight one arm moved."),
+            .init(kind: .new, text: "Logged a curl set the wrong way? Open it in History and flip \"One arm at a time\"."),
+            .init(kind: .fixed, text: "Overhead press reps where you held the lockout no longer read slower than they were."),
+        ]),
+        AppRelease(version: "1.5.1", changes: [
+            .init(kind: .fixed, text: "Ending the workout on your watch now closes the Lock Screen and Dynamic Island card. The rest clock also stops at 45 minutes instead of counting forever."),
+            .init(kind: .fixed, text: "If a workout failed to start, later sets could get stuck tracking at the lower 100 Hz rate until you ended the workout. The watch now clears it and tries again."),
+            .init(kind: .improved, text: "When a set does fall back to 100 Hz, the watch says why."),
+        ]),
+        AppRelease(version: "1.5", changes: [
+            .init(kind: .new, text: "Your set on the Lock Screen and Dynamic Island (beta): live reps and speed with an End Set button, then a rest timer with ±5 lb and Start for your next set. Turn it off in Settings."),
+            .init(kind: .new, text: "T-Bar Row is now a lift you can track (beta)."),
+            .init(kind: .fixed, text: "A curl that stalls partway up and then finishes now counts as one rep instead of being missed."),
+            .init(kind: .fixed, text: "Settling under the lat pulldown pad no longer counts as an extra rep."),
+            .init(kind: .fixed, text: "One-arm preacher curls no longer miss reps."),
+            .init(kind: .known, text: "The Lock Screen card can only appear while the iPhone app is open. If you start from your watch with the app closed, open it once and the card stays up for the rest of the workout."),
+        ]),
         AppRelease(version: "1.4", changes: [
             .init(kind: .new, text: "Log a tested max from History ▸ +. Your 1RM estimate leans on it most right after the test, and less as weeks pass."),
             .init(kind: .improved, text: "Projected 1RM now expects slower gains the stronger you already are for your body weight, and a little slower for upper-body lifts."),

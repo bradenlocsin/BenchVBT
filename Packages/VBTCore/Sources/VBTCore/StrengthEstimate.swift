@@ -31,7 +31,7 @@ extension Exercise {
     public var hasPublishedMVT: Bool {
         switch self {
         case .benchPress, .squat, .overheadPress, .deadlift: true
-        case .latPulldown, .row, .curl: false
+        case .latPulldown, .row, .tBarRow, .curl, .curlOneArm: false
         }
     }
 }
