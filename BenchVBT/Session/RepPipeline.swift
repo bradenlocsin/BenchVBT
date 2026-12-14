@@ -10,6 +10,7 @@ final class RepPipeline: @unchecked Sendable {
     private let arcDetector: ArcRepDetector?
     private var latestGravity: Vec3?
     private var recorder: DebugRecorder?
+    private var closed = false
 
     init(config: RepDetectorConfig, arcConfig: ArcDetectorConfig? = nil, recordDebug: Bool, metadata: DebugRecorder.Metadata) {
         detector = RepDetector(config: config)
@@ -17,9 +18,11 @@ final class RepPipeline: @unchecked Sendable {
         recorder = recordDebug ? DebugRecorder(metadata: metadata, config: config) : nil
     }
 
-    /// Returns reps completed by these frames.
+    /// Return the full snapshot when anything changes. A delayed callback can
+    /// then never skip or duplicate a detection relative to the final flush.
     func ingest(_ frames: [MotionFrame]) -> [RepResult] {
         lock.withLock {
+            guard !closed else { return [] }
             var out: [RepResult] = []
             for f in frames {
                 let a = VerticalProjection.upwardAcceleration(userAcceleration: f.userAcceleration, gravity: f.gravity)
@@ -31,7 +34,7 @@ final class RepPipeline: @unchecked Sendable {
                     out += detector.process(MotionSample(t: f.t, a: a, gravity: f.gravity))
                 }
             }
-            return out
+            return out.isEmpty ? [] : (arcDetector?.reps ?? detector.reps)
         }
     }
 
@@ -51,6 +54,7 @@ final class RepPipeline: @unchecked Sendable {
     /// plus the debug recorder, if any.
     func finish() -> (allReps: [RepResult], flushed: [RepResult], recorder: DebugRecorder?) {
         lock.withLock {
+            closed = true
             if let arc = arcDetector {
                 let flushed = arc.flush()
                 recorder?.events = arc.events

@@ -9,6 +9,7 @@ import WatchConnectivity
 final class WatchSync: NSObject {
     static let shared = WatchSync()
     private var container: ModelContainer?
+    private let pendingTraceKey = "repvel.pendingTraceIDs"
     private let initialSyncKey = "sync.initialHistorySent.v1"
     /// `startRequestedAt` of the last phone start we applied; the application context is
     /// redelivered on every launch and must not re-apply the same request.
@@ -24,9 +25,48 @@ final class WatchSync: NSObject {
         WCSession.default.activate()
     }
 
-    func send(_ sets: [BenchSet]) {
-        guard !sets.isEmpty, let data = SyncProtocol.encode(sets.map(\.record)) else { return }
-        transfer([SyncProtocol.setsKey: data])
+    func send(_ sets: [BenchSet]) { TransferQueue.send(sets) }
+
+    private var pendingTraces: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: pendingTraceKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: pendingTraceKey) }
+    }
+
+    func sendTrace(_ id: UUID) {
+        guard TraceStore.load(id) != nil else { pendingTraces.remove(id.uuidString); return }
+        guard TransferQueue.canTransfer else {
+            pendingTraces.insert(id.uuidString)
+            return
+        }
+        pendingTraces.remove(id.uuidString)
+        let info = [SyncProtocol.traceKey: id.uuidString]
+        WCSession.default.transferFile(TraceStore.url(id), metadata: info)
+    }
+
+    func deleteTrace(_ id: UUID, notify: Bool = true) {
+        pendingTraces.remove(id.uuidString)
+        if WCSession.isSupported(), WCSession.default.activationState == .activated {
+            for transfer in WCSession.default.outstandingFileTransfers
+                where transfer.file.metadata?[SyncProtocol.traceKey] as? String == id.uuidString {
+                transfer.cancel()
+            }
+        }
+        if notify { TraceDeletion.send(id) }
+        TraceStore.remove(id)
+    }
+
+    func retrySync() {
+        guard let context = container?.mainContext else { return }
+        do {
+            try SyncInbox.retry(in: context)
+            SetSession.shared.syncIssue = nil
+        } catch { SetSession.shared.syncIssue = "Some sets need to sync. Retry when space is available." }
+        guard TransferQueue.canTransfer else { return }
+        let unsent = TombstoneStore.takeUnsent()
+        if !unsent.isEmpty { transfer(TombstoneStore.info(for: unsent)) }
+        TransferQueue.flush(context)
+        TraceDeletion.flush()
+        for id in pendingTraces.compactMap(UUID.init(uuidString:)) { sendTrace(id) }
     }
 
     /// Mirror a watch-side delete to the phone. Remembered here either way, so the phone's
@@ -34,8 +74,9 @@ final class WatchSync: NSObject {
     func sendDeletion(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
         let s = WCSession.default
-        let active = WCSession.isSupported() && s.activationState == .activated
+        let active = TransferQueue.canTransfer
         TombstoneStore.record(ids, sent: active)
+        for id in ids { deleteTrace(id, notify: false) }
         if active { s.transferUserInfo(TombstoneStore.info(for: ids)) }
     }
 
@@ -96,11 +137,8 @@ final class WatchSync: NSObject {
         guard let context = container?.mainContext,
               let all = try? context.fetch(FetchDescriptor<BenchSet>()) else { return }
         let tombstones = TombstoneStore.current
-        var info: [String: Any] = [:]
-        let records = tombstones.filter(all.map(\.record))
-        if !records.isEmpty, let data = SyncProtocol.encode(records) { info[SyncProtocol.setsKey] = data }
-        info.merge(TombstoneStore.allInfo) { _, new in new }
-        if !info.isEmpty { transfer(info) }
+        if !tombstones.isEmpty { transfer(TombstoneStore.allInfo) }
+        TransferQueue.send(all.filter { !tombstones.contains($0.uuid) }, history: true)
     }
 
     private func transfer(_ info: [String: Any]) {
@@ -110,13 +148,11 @@ final class WatchSync: NSObject {
     }
 
     fileprivate func activated() {
-        if !UserDefaults.standard.bool(forKey: initialSyncKey) {
+        retrySync()
+        if TransferQueue.canTransfer, !UserDefaults.standard.bool(forKey: initialSyncKey) {
             sendAll()
             UserDefaults.standard.set(true, forKey: initialSyncKey)
         }
-        // Deletions made before the session came up.
-        let unsent = TombstoneStore.takeUnsent()
-        if !unsent.isEmpty { transfer(TombstoneStore.info(for: unsent)) }
         apply(WCSession.default.receivedApplicationContext)
         // A threshold changed here while the session was down.
         if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
@@ -144,7 +180,9 @@ final class WatchSync: NSObject {
                 // Only end the set the phone was looking at (a queued command may arrive late).
                 let target = info[SyncProtocol.endSetStartedAtKey] as? Date
                 let current = SetSession.shared.currentSetStart
-                let matches = target == nil || current.map { abs($0.timeIntervalSince(target!)) < 1 } ?? false
+                let targetID = (info[SyncProtocol.endSetIDKey] as? String).flatMap(UUID.init(uuidString:))
+                let matches = targetID.map { $0 == SetSession.shared.liveState.setID }
+                    ?? (target.flatMap { date in current.map { abs($0.timeIntervalSince(date)) < 1 } } ?? false)
                 if matches, let context = container?.mainContext { SetSession.shared.endSet(context: context, origin: "iPhone") }
             case .ping:
                 SetSession.shared.publishLive()
@@ -152,24 +190,56 @@ final class WatchSync: NSObject {
         }
         // Deletions first: a full-history request carries the phone's, and the resend must
         // not include those sets.
-        if let deleted = SyncProtocol.deletions(in: info) {
-            container?.mainContext.deleteSets(withIDs: deleted.ids, deletedAt: deleted.dates)
-            SetSession.shared.setsDeleted(deleted.ids)
+        if let raw = info[SyncProtocol.deleteTraceKey] as? String, let id = UUID(uuidString: raw) {
+            deleteTrace(id, notify: false)
         }
-        if info[SyncProtocol.requestAllKey] as? Bool == true {
-            sendAll()
-        }
-        if let data = info[SyncProtocol.setsKey] as? Data,
-           let records = SyncProtocol.decode([SetRecord].self, from: data) {
-            container?.mainContext.upsert(records)
-        }
+        guard let context = container?.mainContext else { return }
+        do {
+            if let deleted = SyncProtocol.deletions(in: info) {
+                try SyncInbox.receive(deleted: deleted.ids, dates: deleted.dates, in: context)
+                SetSession.shared.setsDeleted(deleted.ids)
+            }
+            if info[SyncProtocol.requestAllKey] as? Bool == true { sendAll() }
+            if let data = info[SyncProtocol.setsKey] as? Data,
+               let records = SyncProtocol.decode([SetRecord].self, from: data) {
+                try SyncInbox.receive(sets: records, in: context)
+                if let latest = SetSession.shared.lastSaved {
+                    SetSession.shared.updateRecords(for: latest, context: context)
+                }
+            }
+        } catch { SetSession.shared.syncIssue = "Sync incomplete. Tap Retry Sync." }
     }
 }
 
 extension WatchSync: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionUserInfoTransfer, error: Error?) {
+        guard error != nil else { return }
+        nonisolated(unsafe) let info = transfer.userInfo
+        Task { @MainActor in
+            TransferQueue.failed(info)
+            SetSession.shared.syncIssue = "Transfer interrupted. Tap Retry Sync."
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didFinish transfer: WCSessionFileTransfer, error: Error?) {
+        guard error != nil, let raw = transfer.file.metadata?[SyncProtocol.traceKey] as? String,
+              let id = UUID(uuidString: raw) else { return }
+        Task { @MainActor in
+            guard TraceStore.load(id) != nil else { return }
+            self.pendingTraces.insert(raw)
+            SetSession.shared.syncIssue = "Trace transfer interrupted. Tap Retry Sync."
+        }
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         guard state == .activated else { return }
         Task { @MainActor in self.activated() }
+    }
+
+    nonisolated func sessionCompanionAppInstalledDidChange(_ session: WCSession) {
+        Task { @MainActor in
+            if TransferQueue.canTransfer { self.activated() }
+        }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

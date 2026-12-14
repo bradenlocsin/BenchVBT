@@ -5,25 +5,26 @@ import VBTCore
 
 /// The lift and weight the next "Start on Apple Watch" uses. Shared by the Today card and the
 /// lock-screen buttons. The weight is remembered per lift (bench keeps the original key).
+@MainActor
 enum NextSetStore {
     static let exerciseKey = "start.exercise"
 
-    static var exercise: Exercise { Exercise(stored: UserDefaults.standard.string(forKey: exerciseKey)) }
+    static var exercise: Exercise { Exercise(stored: DemoData.defaults.string(forKey: exerciseKey)) }
 
     static func weightKey(_ e: Exercise) -> String { e == .benchPress ? "start.weightLb" : "start.weightLb.\(e.rawValue)" }
 
     static func weight(for e: Exercise) -> Double {
-        UserDefaults.standard.object(forKey: weightKey(e)) as? Double ?? e.defaultWeightLb
+        DemoData.defaults.object(forKey: weightKey(e)) as? Double ?? e.defaultWeightLb
     }
 
     static func setWeight(_ w: Double, for e: Exercise) {
-        UserDefaults.standard.set(min(995, max(e.minWeightLb, w)), forKey: weightKey(e))
+        DemoData.defaults.set(min(995, max(e.minWeightLb, w)), forKey: weightKey(e))
     }
 }
 
 /// Keeps the lock-screen Live Activity in step with the watch: it starts with the first set,
 /// shows each set live, then a rest timer with controls for the next set, and ends after a long
-/// rest or when the user taps Finish.
+/// rest or when the user dismisses it.
 @MainActor
 final class LockScreenActivity {
     static let shared = LockScreenActivity()
@@ -36,11 +37,11 @@ final class LockScreenActivity {
     private typealias State = WorkoutActivityAttributes.ContentState
     private var activity: Activity<WorkoutActivityAttributes>?
     private var lastPushed: State?
+    private var dismissed: State?
     private var lastSet: (state: LiveSetState, endedAt: Date)?
     /// iOS only starts a Live Activity while the app is in front. A start that came while it was
     /// in the background (a set begun on the watch) waits here for the next foreground.
     private var pendingStart: State?
-    private var demoShown = false
     private let log = Logger(subsystem: "BenchVBT", category: "LockScreen")
     private static let lastSetEndedKey = "lockScreen.lastSetEndedAt"
 
@@ -62,7 +63,25 @@ final class LockScreenActivity {
 
     /// Called whenever the watch's live state or the start/end flags change.
     func update(live: LiveSetState?, previous: LiveSetState?, isStarting: Bool, isEnding: Bool) {
-        if let previous, previous.isActive, live == nil, previous.repCount > 0 {
+        guard !DemoData.isRequested else { return }
+        if let dismissed {
+            // An explicit dismissal lasts for this set, including a pending start.
+            // A different set should still get its own Live Activity.
+            if let live {
+                if let id = dismissed.setID {
+                    if id == live.setID { return }
+                } else if let start = dismissed.setStart {
+                    if start == live.startedAt { return }
+                } else {
+                    self.dismissed?.setID = live.setID
+                    self.dismissed?.setStart = live.startedAt
+                    return
+                }
+            } else if isStarting { return }
+            self.dismissed = nil
+            if live == nil { return }
+        }
+        if let previous, previous.phase == .idle, live == nil, previous.repCount > 0 {
             lastSet = (previous, .now)
             UserDefaults.standard.set(Date.now, forKey: Self.lastSetEndedKey)
         }
@@ -75,13 +94,15 @@ final class LockScreenActivity {
                           liftName: lift.name, liftShortName: lift.shortName, weightLb: live.weightLb,
                           repCount: live.repCount, lastMCV: live.lastMCV, dropPercent: live.dropPercent,
                           thresholdPercent: live.thresholdPercent, hasTarget: lift.hasVelocityTargetBuzz,
-                          targetHit: live.rackIt, repMCVs: Array(live.repMCVs.suffix(State.maxBars)),
-                          isEnding: isEnding)
+                          targetHit: live.targetRep != nil, repMCVs: Array(live.repMCVs.suffix(State.maxBars)),
+                          isEnding: isEnding, setID: live.setID,
+                          targetRep: live.targetRep, setStart: live.startedAt)
         } else if isStarting {
             let lift = NextSetStore.exercise
             state = State(phase: .starting, liftName: lift.name, liftShortName: lift.shortName,
                           weightLb: NextSetStore.weight(for: lift))
         } else if activity != nil || pendingStart != nil {
+            guard lastSet != nil || lastPushed?.restSince != nil else { endNow(); return }
             state = restingState()
             if let since = state.restSince, Date.now.timeIntervalSince(since) > Self.sessionTimeout {
                 endNow()
@@ -95,15 +116,32 @@ final class LockScreenActivity {
 
     /// The watch's workout ended. Ignored if a set has started since (an old message).
     func workoutEnded(at date: Date) {
-        if let since = lastPushed?.restSince, date < since { return }
+        if let since = lastPushed?.setStart, date < since { return }
         endNow()
     }
 
     /// The next set's weight or lift changed (lock-screen button or the Today card).
     func nextSetChanged() {
+        guard !DemoData.isRequested else { return }
         if activity == nil { activity = Self.existing(); lastPushed = activity?.content.state }
         guard let activity, activity.content.state.phase == .resting else { return }
         push(restingState())
+    }
+
+    /// The saved snapshot may contain end-only reps or an edit made during rest.
+    func revise(_ record: SetRecord) {
+        guard lastPushed?.phase == .resting, lastSet?.state.setID == record.id || lastPushed?.lastSetID == record.id else { return }
+        lastSet?.state.repCount = record.reps
+        lastSet?.state.bestMCV = record.bestMCV
+        lastSet?.state.dropPercent = record.velocityLossPercent
+        lastSet?.state.weightLb = record.weightLb
+        var s = restingState()
+        s.lastSetID = record.id
+        s.lastSetReps = record.reps
+        s.lastSetBestMCV = record.bestMCV
+        s.lastSetDropPercent = record.velocityLossPercent
+        s.lastSetWeightLb = record.weightLb
+        push(s)
     }
 
     private func restingState() -> State {
@@ -112,11 +150,13 @@ final class LockScreenActivity {
                       weightLb: NextSetStore.weight(for: lift))
         s.restSince = lastSet?.endedAt ?? lastPushed?.restSince ?? .now
         if let last = lastSet?.state {
+            s.lastSetID = last.setID
             s.lastSetReps = last.repCount
             s.lastSetBestMCV = last.bestMCV
             s.lastSetDropPercent = last.dropPercent
             s.lastSetWeightLb = last.weightLb
         } else if let prev = lastPushed {
+            s.lastSetID = prev.lastSetID
             s.lastSetReps = prev.lastSetReps
             s.lastSetBestMCV = prev.lastSetBestMCV
             s.lastSetDropPercent = prev.lastSetDropPercent
@@ -149,8 +189,13 @@ final class LockScreenActivity {
     /// The app came to the front: start a session the background couldn't, or bring back the
     /// rest card if a set ended recently (e.g. the app was closed in between).
     func appBecameActive() {
-        if startDemoIfRequested() { return }
-        guard Self.isEnabled, activity == nil else { return }
+        guard Self.isEnabled else { endNow(); return }
+        if let since = lastPushed?.restSince, Date.now.timeIntervalSince(since) >= Self.sessionTimeout {
+            endNow()
+            return
+        }
+        if let a = activity, !Self.isShowing(a) { endNow(); return }
+        guard activity == nil else { return }
         if let pending = pendingStart {
             lastPushed = nil
             push(pending)
@@ -162,50 +207,46 @@ final class LockScreenActivity {
         }
     }
 
+    func dismissCurrent() {
+        if let state = lastPushed, state.phase != .resting { dismissed = state }
+        endNow()
+    }
+
     func endNow() {
-        guard let activity else { return }
+        let existing = activity
         self.activity = nil
         lastPushed = nil
         lastSet = nil
         pendingStart = nil
         UserDefaults.standard.removeObject(forKey: Self.lastSetEndedKey)
-        nonisolated(unsafe) let ending = activity
+        guard let existing else { return }
+        nonisolated(unsafe) let ending = existing
         Task { await ending.end(nil, dismissalPolicy: .immediate) }
     }
 
-    // MARK: Screenshots
 
-    /// `-demoLockScreen running|resting` starts the activity with sample data.
-    private func startDemoIfRequested() -> Bool {
-        let args = ProcessInfo.processInfo.arguments
-        guard !demoShown, let i = args.firstIndex(of: "-demoLockScreen") else { return false }
-        demoShown = true
-        let mode = i + 1 < args.count ? args[i + 1] : "running"
-        var s = State(phase: .running, liftName: Exercise.benchPress.name, liftShortName: "Bench", weightLb: 225,
-                      repCount: 5, lastMCV: 0.41, dropPercent: 14, thresholdPercent: 20, hasTarget: true,
-                      repMCVs: [0.48, 0.47, 0.45, 0.43, 0.41])
-        if mode == "resting" {
-            s = State(phase: .resting, liftName: Exercise.benchPress.name, liftShortName: "Bench", weightLb: 230)
-            s.restSince = .now.addingTimeInterval(-83)
-            s.lastSetReps = 8; s.lastSetBestMCV = 0.48; s.lastSetDropPercent = 21; s.lastSetWeightLb = 225
-        }
-        for a in Activity<WorkoutActivityAttributes>.activities { nonisolated(unsafe) let old = a; Task { await old.end(nil, dismissalPolicy: .immediate) } }
-        activity = nil
-        lastPushed = nil
-        push(s)
-        return true
-    }
 }
 
 /// What the lock-screen buttons do (they run in the app's process).
 @MainActor
 enum LockScreenActions {
-    static func endSet() async {
-        await PhoneSync.shared.waitUntilActivated()
-        PhoneSync.shared.endSetOnWatch()
+    static func endSet(id: UUID?, start: Date?) async {
+        guard !DemoData.isRequested else { return }
+        let sync = PhoneSync.shared
+        await sync.waitUntilActivated()
+        sync.pingWatch()
+        for _ in 0..<15 where sync.live == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let live = sync.live else { return }
+        if let id {
+            guard live.setID == id else { return }
+        } else {
+            guard let start, let actual = live.startedAt, abs(actual.timeIntervalSince(start)) < 1 else { return }
+        }
+        sync.endSetOnWatch(expectedID: id)
     }
 
     static func startNextSet() async {
+        guard !DemoData.isRequested else { return }
         await PhoneSync.shared.waitUntilActivated()
         let lift = NextSetStore.exercise
         let threshold = UserDefaults.standard.object(forKey: PhoneSettingsKeys.threshold) as? Double ?? 20
@@ -213,12 +254,14 @@ enum LockScreenActions {
     }
 
     static func adjustNextWeight(by delta: Double) async {
+        guard !DemoData.isRequested else { return }
         let lift = NextSetStore.exercise
         NextSetStore.setWeight(NextSetStore.weight(for: lift) + delta, for: lift)
         LockScreenActivity.shared.nextSetChanged()
     }
 
-    static func finish() async {
-        LockScreenActivity.shared.endNow()
+    static func dismiss() async {
+        guard !DemoData.isRequested else { return }
+        LockScreenActivity.shared.dismissCurrent()
     }
 }

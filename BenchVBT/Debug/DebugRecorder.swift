@@ -14,6 +14,9 @@ struct DebugRecorder {
         /// What happened around the set: where it was started and ended from, and workout or
         /// sensor problems (e.g. why it ran at 100 Hz). "HH:mm:ss message", oldest first.
         var notes: [String] = []
+        var setID: UUID?
+        var build: String?
+        var segment: Int = 1
     }
 
     /// ~10 min of 800 Hz data, then stop recording (keeps memory bounded).
@@ -25,12 +28,15 @@ struct DebugRecorder {
     var events: [DetectorEvent] = []
     private var motionRows: [String] = []
     private var rawRows: [String] = []
+    var motionCSV: String {
+        (["t,ua_x,ua_y,ua_z,g_x,g_y,g_z,a_up_mps2,rr_x,rr_y,rr_z"] + motionRows).joined(separator: "\n") + "\n"
+    }
 
     init(metadata: Metadata, config: RepDetectorConfig) {
         self.metadata = metadata
         self.config = config
         motionRows.reserveCapacity(200 * 90)
-        rawRows.reserveCapacity(800 * 90)
+
     }
 
     mutating func recordMotion(_ f: MotionFrame, verticalAccel a: Double) {
@@ -61,7 +67,8 @@ struct DebugRecorder {
     func write() throws -> URL {
         let fm = FileManager.default
         let stamp = Self.stampFormatter.string(from: metadata.setStart)
-        let folder = Self.rootFolder.appending(path: "set-\(stamp)", directoryHint: .isDirectory)
+        let suffix = metadata.segment == 1 ? "" : "-part\(metadata.segment)"
+        let folder = Self.rootFolder.appending(path: "set-\(stamp)\(suffix)", directoryHint: .isDirectory)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
 
         func put(_ name: String, header: String, rows: [String]) throws {

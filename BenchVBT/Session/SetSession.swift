@@ -19,29 +19,59 @@ final class SetSession {
     private(set) var weightLb: Double = 225
     private(set) var exercise: Exercise = .benchPress
     private(set) var thresholdPercent: Double = 20
-    private(set) var repCount = 0
-    private(set) var lastMCV: Double?
-    private(set) var bestMCV: Double?
-    private(set) var dropPercent: Double?
-    private(set) var rackIt = false
-    private(set) var sourceLabel = ""
+    var repCount: Int { timeline.reps.count }
+    var lastMCV: Double? { timeline.tracker.mcvs.last }
+    var bestMCV: Double? { timeline.tracker.bestMCV }
+    var dropPercent: Double? { timeline.tracker.velocityLossPercent }
+    var firstTargetRep: Int? { timeline.measurement.target.firstRep }
+    var rackIt: Bool { firstTargetRep != nil }
+    var sourceLabel: String { recordDebug ? (timeline.measurement.sources.last ?? "") : "" }
+    var syncIssue: String?
+    private(set) var pendingSave: SetRecord?
+    private(set) var emptyDraft: SetRecord?
+    private(set) var records: [PersonalBest] = []
+    private(set) var availableTraceID: UUID?
+    private var traceSegments: [String] = []
+    private var bufferTrace = false
+    private var saveIssue: String?
+    private var hapticTask: Task<Void, Never>?
+    @ObservationIgnored private var recordTask: Task<Void, Never>?
     private(set) var statusMessage: String?
     private(set) var lastDebugDump: URL?
-    /// The set just saved, so the setup screen can offer "last rep spotted" while re-racking.
+    /// The set just saved, so the setup screen can offer a correction.
     /// Nil once that set has been deleted (here or from the phone): touching a deleted
     /// SwiftData model crashes.
     var lastSaved: BenchSet? {
         guard let set = savedSet, !set.isDeleted, set.modelContext != nil else { return nil }
         return set
     }
+    #if DEBUG && targetEnvironment(simulator)
+    func previewSaved(_ record: SetRecord, in context: ModelContext) {
+        let set = BenchSet(record: record)
+        context.insert(set)
+        savedSet = set
+        lastSavedAt = .now
+        availableTraceID = set.uuid
+    }
+    #endif
+
     private var savedSet: BenchSet?
     private(set) var lastSavedAt: Date?
 
-    private var repMCVs: [Double] = []
-    private var tracker = SetVelocityTracker(thresholdPercent: 20)
+    private var timeline = SetTimeline(exercise: .benchPress, threshold: 20, build: "", bootReference: .now)
+    private static var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    }
+
+    private func resetTimeline() {
+        timeline = SetTimeline(exercise: exercise, threshold: thresholdPercent, build: Self.build,
+                               bootReference: Date().addingTimeInterval(-ProcessInfo.processInfo.systemUptime))
+    }
+
     private var pipeline: RepPipeline?
     private var streamer: MotionStreamer?
     private var setID = UUID()
+    private var streamToken = UUID()
     private var setStart = Date()
     private var recordDebug = false
     /// When the workout last ended; cleared when a set starts. Mirrored to the phone.
@@ -52,9 +82,6 @@ final class SetSession {
     private func note(_ message: String) {
         notes.append(WorkoutManager.clock.string(from: .now) + " " + message)
     }
-    /// Reps from the current pipeline already counted on screen; End Set adds the rest from
-    /// the pipeline's authoritative list (callbacks still in flight, frames flushed at stop).
-    private var handledFromPipeline = 0
     /// Used to save the set when nobody tapped End Set (workout ended outside the app).
     private var container: ModelContainer?
 
@@ -64,6 +91,19 @@ final class SetSession {
 
     func attach(_ container: ModelContainer) {
         self.container = container
+        TraceStore.prune()
+        switch PendingSet.restore() {
+        case .review(let snapshot):
+            emptyDraft = snapshot
+            saveIssue = "No reps detected. Review the set on your watch."
+        case .retry(let snapshot):
+            pendingSave = snapshot
+            saveIssue = "Retry saving your last set."
+        case nil: return
+        }
+        if let draft = pendingSave ?? emptyDraft, TombstoneStore.current.contains(draft.id) {
+            clearDraft()
+        }
     }
 
     /// False when the store couldn't be opened: there's nowhere to save a set.
@@ -71,7 +111,7 @@ final class SetSession {
 
     func start(exercise: Exercise = .benchPress, weightLb: Double, thresholdPercent: Double, recordDebug: Bool,
                origin: String = "watch") async {
-        guard phase == .idle else { return }
+        guard phase == .idle, pendingSave == nil, emptyDraft == nil else { return }
         // The workout's recent history first: a workout that ended between sets explains a
         // set that starts at 100 Hz.
         notes = workout.log.suffix(6).map { "(workout) " + $0 }
@@ -83,10 +123,13 @@ final class SetSession {
         self.weightLb = weightLb
         self.thresholdPercent = thresholdPercent
         self.recordDebug = recordDebug
-        repCount = 0; lastMCV = nil; bestMCV = nil; dropPercent = nil; rackIt = false
-        repMCVs = []
+        recordTask?.cancel()
+        records = []
+        saveIssue = nil
         statusMessage = nil
-        tracker = SetVelocityTracker(thresholdPercent: thresholdPercent)
+        discardBuffer()
+        bufferTrace = UserDefaults.standard.bool(forKey: SettingsKeys.traceBuffer)
+        resetTimeline()
         // Before the first publish: the phone's End Set names the set by this start time,
         // so publishing the previous set's date would make an End Set tapped during
         // "Starting on watch" never match.
@@ -102,7 +145,7 @@ final class SetSession {
         } catch {
             failure = error.localizedDescription
         }
-        // 800 Hz needs a running workout. A start can fail while the last workout is still
+        // Batched motion needs a running workout. A start can fail while the last workout is still
         // shutting down (2026-12-04: a phone-started set, then one from the watch, ran at
         // 100 Hz), so try once more before settling for 100 Hz.
         if !workout.isRunning, phase == .starting, setID == attempt {
@@ -124,9 +167,9 @@ final class SetSession {
 
         let useBatched = workout.isRunning && BatchedMotionStreamer.isAvailable
         if !useBatched {
-            let why = !workout.isRunning ? "workout didn't start" + (failure.map { ": \($0)" } ?? "") : "800 Hz not supported"
+            let why = !workout.isRunning ? "workout didn't start" + (failure.map { ": \($0)" } ?? "") : "batched motion unavailable"
             note("using 100 Hz: \(why)")
-            statusMessage = workout.isRunning ? "100 Hz: 800 Hz not supported" : "Workout didn't start, using 100 Hz"
+            statusMessage = workout.isRunning ? nil : "Workout unavailable · using backup sensor"
         }
         startStreaming(useBatched ? BatchedMotionStreamer() : LegacyMotionStreamer())
         phase = .running
@@ -143,7 +186,7 @@ final class SetSession {
     /// after the launch itself, so wait briefly for them; anything later is picked up by
     /// `adoptPhoneStart`.
     func startFromPhone() async {
-        guard hasStore else { return }
+        guard hasStore, pendingSave == nil, emptyDraft == nil else { publishLive(); return }
         guard phase == .idle else { publishLive(); return }
         await WatchSync.shared.waitForFreshStartRequest(timeout: .seconds(3))
         guard phase == .idle else { publishLive(); return }
@@ -162,13 +205,19 @@ final class SetSession {
         guard phase != .idle else { return }
         weightLb = newWeight
         if newExercise != exercise, repCount == 0 {
-            exercise = newExercise
-            // Still `.starting`: `start()` builds the detector from `exercise` when it finishes.
             if phase == .running, let old = streamer {
                 let kind = old.kind
-                old.stop()
-                setID = UUID() // drop callbacks from the old detector
+                finishStream(.sensorSwitch)
+                // A queued rep may have arrived during stop. Never relabel a detected lift.
+                if repCount == 0 {
+                    exercise = newExercise
+                    resetTimeline()
+                    traceSegments.removeAll()
+                }
                 startStreaming(kind == .batched ? BatchedMotionStreamer() : LegacyMotionStreamer())
+            } else {
+                exercise = newExercise
+                resetTimeline()
             }
         }
         publishLive()
@@ -182,8 +231,9 @@ final class SetSession {
         }
         return LiveSetState(phase: p, weightLb: weightLb, repCount: repCount, lastMCV: lastMCV, bestMCV: bestMCV,
                             dropPercent: dropPercent, thresholdPercent: thresholdPercent, rackIt: rackIt,
-                            repMCVs: repMCVs, startedAt: phase == .idle ? nil : setStart, exercise: exercise,
-                            workoutEndedAt: workoutEndedAt)
+                            repMCVs: timeline.tracker.mcvs, startedAt: phase == .idle ? nil : setStart, exercise: exercise,
+                            workoutEndedAt: workoutEndedAt, firstTargetRep: firstTargetRep, setID: setID,
+                            saveIssue: saveIssue)
     }
 
     /// Mirror the current state to the phone (best effort, only when it's reachable).
@@ -194,59 +244,67 @@ final class SetSession {
     private func startStreaming(_ streamer: MotionStreamer) {
         var config = exercise.detectorConfig
         config.nominalSampleRate = streamer.kind.nominalMotionRate
+        timeline.beginStream(streamer.kind.rawValue)
+        let generation = timeline.generation
         let meta = DebugRecorder.Metadata(
             setStart: setStart, weightLb: weightLb, exercise: exercise.rawValue, source: streamer.kind.rawValue,
-            bootReference: Date().addingTimeInterval(-ProcessInfo.processInfo.systemUptime))
-        let pipeline = RepPipeline(config: config, arcConfig: exercise.arcConfig, recordDebug: recordDebug, metadata: meta)
+            bootReference: Date(timeIntervalSince1970: timeline.measurement.bootReferenceSeconds),
+            setID: setID, build: Self.build, segment: generation)
+        let pipeline = RepPipeline(config: config, arcConfig: exercise.arcConfig, recordDebug: recordDebug || bufferTrace, metadata: meta)
         self.pipeline = pipeline
         self.streamer = streamer
-        sourceLabel = streamer.kind.rawValue
-        handledFromPipeline = 0
 
-        let id = setID
+        streamToken = UUID()
+        let id = streamToken
         let kind = streamer.kind
-        streamer.start(
+        streamer.start(captureRaw: recordDebug,
             onMotion: { [weak self] frames in
                 let reps = pipeline.ingest(frames)
                 guard !reps.isEmpty else { return }
-                Task { @MainActor [weak self] in self?.handle(reps, setID: id, haptics: true) }
+                Task { @MainActor [weak self] in self?.handle(reps, setID: id, generation: generation) }
             },
             onRaw: { frames in pipeline.ingestRaw(frames) },
             onFailure: { [weak self] error in
-                Task { @MainActor [weak self] in self?.streamFailed(error, kind: kind, setID: id) }
+                Task { @MainActor [weak self] in self?.streamFailed(error, kind: kind, setID: id, generation: generation) }
             })
     }
 
-    private func streamFailed(_ error: Error, kind: MotionSourceKind, setID id: UUID) {
-        guard id == setID, phase == .running else { return }
+    private func streamFailed(_ error: Error, kind: MotionSourceKind, setID id: UUID, generation: Int) {
+        guard id == streamToken, generation == timeline.generation, phase == .running, streamer != nil else { return }
         note("\(kind.rawValue) stream failed: \(error.localizedDescription)")
-        streamer?.stop()
+        finishStream(.sensorSwitch)
         if kind == .batched {
-            // Fall back to 100 Hz. Reps already detected stay counted in the UI, but the new
-            // pipeline starts fresh, so saved per-rep data covers the fallback stream only.
-            statusMessage = "800 Hz unavailable — using 100 Hz"
+            statusMessage = "Backup sensor · 100 Hz"
             startStreaming(LegacyMotionStreamer())
         } else {
-            statusMessage = "Motion error: \(error.localizedDescription)"
-        }
-    }
-
-    private func handle(_ reps: [RepResult], setID id: UUID, haptics: Bool) {
-        guard id == setID else { return }
-        handledFromPipeline += reps.count
-        for rep in reps {
-            let fb = tracker.add(mcv: rep.meanConcentricVelocity)
-            repCount = fb.repCount
-            lastMCV = fb.mcv
-            bestMCV = fb.bestMCV
-            dropPercent = fb.dropPercent
-            var fb2 = fb
-            if !exercise.hasVelocityTargetBuzz { fb2.rackIt = false; fb2.firstRackIt = false }
-            rackIt = rackIt || fb2.rackIt
-            repMCVs.append(rep.meanConcentricVelocity)
-            if haptics { playHaptic(for: fb2) }
+            statusMessage = "Motion stopped. End this set to review it."
         }
         publishLive()
+    }
+
+    private func handle(_ reps: [RepResult], setID id: UUID, generation: Int) {
+        guard id == streamToken, phase == .running, streamer != nil else { return }
+        let updates = timeline.accept(reps, generation: generation, delivery: .live)
+        guard !updates.isEmpty else { return }
+        for event in updates { playHaptic(for: event) }
+        publishLive()
+    }
+
+    private func finishStream(_ delivery: DetectionTiming.Delivery) {
+        streamer?.stop()
+        streamer = nil
+        guard let finished = pipeline?.finish() else { return }
+        pipeline = nil
+        timeline.accept(finished.allReps, generation: timeline.generation, delivery: delivery)
+        if var recorder = finished.recorder {
+            recorder.metadata.notes = notes
+            recorder.metadata.weightLb = weightLb
+            if bufferTrace { traceSegments.append(recorder.motionCSV) }
+            if recordDebug {
+                do { lastDebugDump = try recorder.write() }
+                catch { statusMessage = "Debug dump failed. \(error.localizedDescription)" }
+            }
+        }
     }
 
     private func playHaptic(for fb: RepFeedback) {
@@ -258,12 +316,16 @@ final class SetSession {
             return
         }
         // Velocity-loss target hit: strongest patterns, doubled so it's unmistakable mid-set.
+        timeline.requestedHaptic(for: fb)
         device.play(.failure)
-        Task {
+        hapticTask?.cancel()
+        hapticTask = Task {
             try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
             device.play(.stop)
             if fb.firstRackIt {
                 try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
                 device.play(.failure)
             }
         }
@@ -273,55 +335,105 @@ final class SetSession {
     func endSet(context: ModelContext, origin: String = "watch") {
         guard phase != .idle else { return }
         note("set ended from \(origin)")
-        streamer?.stop()
-        streamer = nil
-        let finished = pipeline?.finish()
-        pipeline = nil
-        // Count the reps the screen hasn't shown yet (flushed by End Set, or still queued for
-        // the main actor) before dropping callbacks for this set, so the watch screen and the
-        // phone's live card match what gets saved.
-        if let finished, finished.allReps.count > handledFromPipeline {
-            handle(Array(finished.allReps.dropFirst(handledFromPipeline)), setID: setID, haptics: false)
-        }
-        setID = UUID() // ignore any rep callbacks still in flight
-        let reps = finished?.allReps ?? []
-        if !reps.isEmpty {
-            var t = SetVelocityTracker(thresholdPercent: thresholdPercent)
-            reps.forEach { _ = t.add(mcv: $0.meanConcentricVelocity) }
-            let set = BenchSet(
-                date: setStart, weightLb: weightLb, reps: reps.count,
-                repMCVs: reps.map(\.meanConcentricVelocity),
-                repPeakVelocities: reps.map(\.peakConcentricVelocity),
-                repDurations: reps.map(\.repDuration),
-                bestMCV: t.bestMCV, velocityLossPercent: t.velocityLossPercent,
-                thresholdPercent: thresholdPercent, exercise: exercise)
-            context.insert(set)
-            try? context.save()
-            WatchSync.shared.send([set])
-            savedSet = set
-            lastSavedAt = .now
-        }
-        if var recorder = finished?.recorder {
-            recorder.metadata.notes = notes
-            do { lastDebugDump = try recorder.write() } catch { statusMessage = "Debug dump failed: \(error.localizedDescription)" }
-        }
+        let wasRunning = phase == .running
+        hapticTask?.cancel()
+        finishStream(.endSet)
         phase = .idle
-        WKInterfaceDevice.current().play(.success)
+        if wasRunning {
+            let snapshot = timeline.record(id: setID, date: setStart, weightLb: weightLb)
+            if !traceSegments.isEmpty { availableTraceID = snapshot.id }
+            if snapshot.reps == 0 {
+                PendingSet.remember(snapshot)
+                emptyDraft = snapshot
+                saveIssue = "No reps detected. Review the set on your watch."
+                WKInterfaceDevice.current().play(.notification)
+            } else {
+                save(snapshot, context: context)
+                return // save publishes the final snapshot, including any write error.
+            }
+        }
         publishLive()
     }
 
-    /// Marks (or clears) the last `count` reps of the just-saved set as spotted.
-    func markLastSetSpotted(_ count: Int, context: ModelContext) {
-        guard let set = lastSaved else { savedSet = nil; return }
-        set.setSpotted(count)
-        try? context.save()
-        WatchSync.shared.send([set])
-        WKInterfaceDevice.current().play(.click)
+    func save(_ snapshot: SetRecord, context: ModelContext) {
+        // Keep a recoverable snapshot until SwiftData commits. Reusing the id makes a
+        // retry after an interruption safe even if the first write actually succeeded.
+        pendingSave = snapshot
+        PendingSet.remember(snapshot)
+        do {
+            guard !TombstoneStore.current.contains(snapshot.id) else { clearDraft(); return }
+            let id = snapshot.id
+            let query = FetchDescriptor<BenchSet>(predicate: #Predicate { $0.uuid == id })
+            let set: BenchSet
+            if let existing = try context.fetch(query).first {
+                set = existing
+            } else {
+                set = BenchSet(record: snapshot)
+                context.insert(set)
+                try context.commitChanges()
+            }
+            pendingSave = nil
+            emptyDraft = nil
+            PendingSet.clear()
+            saveIssue = nil
+            savedSet = set
+            lastSavedAt = .now
+            WKInterfaceDevice.current().play(.success)
+            WatchSync.shared.send([set])
+            updateRecords(for: set, context: context)
+        } catch {
+            saveIssue = "Set unsaved. Retry on your watch."
+            WKInterfaceDevice.current().play(.failure)
+        }
+        publishLive()
     }
 
-    /// Sets were deleted (on the watch or from the phone): forget the one the spotted button
-    /// points at if it's among them.
+    func updateRecords(for set: BenchSet, context: ModelContext) {
+        guard set.uuid == lastSaved?.uuid else { return }
+        recordTask?.cancel()
+        records = []
+        let snapshot = set.record
+        guard snapshot.reps > 0 else { return }
+        let raw = set.exerciseRaw
+        let mvt = UserDefaults.standard.object(forKey: SettingsKeys.benchMVT) as? Double
+        recordTask = Task { [weak self] in
+            let query = FetchDescriptor<BenchSet>(predicate: #Predicate { $0.exerciseRaw == raw })
+            guard !Task.isCancelled, let history = try? context.fetch(query).map(\.record) else { return }
+            let wins = await Task.detached(priority: .utility) {
+                PersonalBest.earned(by: snapshot, history: history, benchMVT: mvt)
+            }.value
+            guard !Task.isCancelled, let self, self.lastSaved?.record == snapshot else { return }
+            self.records = wins
+        }
+    }
+
+    func clearDraft() {
+        pendingSave = nil
+        emptyDraft = nil
+        saveIssue = nil
+        PendingSet.clear()
+        discardBuffer()
+        publishLive()
+    }
+
+    func discardBuffer() {
+        traceSegments.removeAll()
+        availableTraceID = nil
+        bufferTrace = false
+    }
+
+    func keepTrace(for set: BenchSet) throws {
+        guard availableTraceID == set.uuid, !traceSegments.isEmpty else { throw TraceStore.StoreError.invalid }
+        let trace = MotionTrace(set: set.record, keptAt: .now, segments: traceSegments, notes: "")
+        try TraceStore.save(trace)
+        WatchSync.shared.sendTrace(set.uuid)
+        discardBuffer()
+    }
+
+    /// Stop offering actions on deleted sets.
     func setsDeleted(_ ids: [UUID]) {
+        if let id = availableTraceID, ids.contains(id) { discardBuffer() }
+        if let draft = pendingSave ?? emptyDraft, ids.contains(draft.id) { clearDraft() }
         guard let set = savedSet else { return }
         if set.isDeleted || set.modelContext == nil || ids.contains(set.uuid) { savedSet = nil }
     }
@@ -341,6 +453,6 @@ final class SetSession {
         guard let context = container?.mainContext else { return }
         let before = lastSavedAt
         endSet(context: context, origin: "workout ending outside the app")
-        statusMessage = lastSavedAt != before ? "Workout ended — set saved" : "Workout ended"
+        if saveIssue == nil { statusMessage = lastSavedAt != before ? "Workout ended · set saved" : "Workout ended" }
     }
 }

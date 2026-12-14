@@ -32,7 +32,7 @@ struct StoreErrorView: View {
                 Label("Couldn't open your data", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
                     .foregroundStyle(.orange)
-                Text("Your sets are still saved on this device and nothing was deleted. Please update BenchVBT, or reinstall the latest build, then open it again.")
+                Text("Your sets are still saved on this device and nothing was deleted. Please update Repvel and try again. Keep the app installed to preserve your local history.")
                     .font(.footnote)
                 Text(detail)
                     .font(.caption2.monospaced())

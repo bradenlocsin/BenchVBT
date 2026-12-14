@@ -1,6 +1,28 @@
 import Foundation
 import VBTCore
 
+/// Write a single snapshot before the local commit. An empty detection needs
+/// review, while an edited zero (e.g. a failed attempt) is ready to retry.
+enum PendingSet: Equatable {
+    case review(SetRecord)
+    case retry(SetRecord)
+
+    static func remember(_ snapshot: SetRecord, in defaults: UserDefaults = .standard) {
+        guard let data = SyncProtocol.encode(snapshot) else { return }
+        defaults.set(data, forKey: SettingsKeys.pendingSet)
+    }
+
+    static func restore(from defaults: UserDefaults = .standard) -> Self? {
+        guard let data = defaults.data(forKey: SettingsKeys.pendingSet),
+              let snapshot = SyncProtocol.decode(SetRecord.self, from: data) else { return nil }
+        return snapshot.reps == 0 && snapshot.edits == nil ? .review(snapshot) : .retry(snapshot)
+    }
+
+    static func clear(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: SettingsKeys.pendingSet)
+    }
+}
+
 /// This device's remembered set deletions (see `Tombstones`), kept in UserDefaults.
 @MainActor
 enum TombstoneStore {
@@ -59,10 +81,10 @@ enum PendingEditStore {
         UserDefaults.standard.set(ids.union(new).map(\.uuidString), forKey: key)
     }
 
-    /// Hands back the pending edits and forgets them.
-    static func take() -> Set<UUID> {
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        return ids
+    static func remove(_ handled: Set<UUID>) {
+        let remaining = ids.subtracting(handled)
+        if remaining.isEmpty { UserDefaults.standard.removeObject(forKey: key) }
+        else { UserDefaults.standard.set(remaining.map(\.uuidString), forKey: key) }
     }
 }
 

@@ -18,7 +18,7 @@ struct RawAccelFrame: Sendable {
 }
 
 enum MotionSourceKind: String, Sendable {
-    case batched = "800/200 Hz"
+    case batched = "200 Hz"
     case legacy = "100 Hz"
 
     var nominalMotionRate: Double { self == .batched ? 200 : 100 }
@@ -27,7 +27,7 @@ enum MotionSourceKind: String, Sendable {
 protocol MotionStreamer: AnyObject {
     var kind: MotionSourceKind { get }
     /// Callbacks are invoked serially per stream, off the main thread.
-    func start(onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
+    func start(captureRaw: Bool, onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
                onRaw: @escaping @Sendable ([RawAccelFrame]) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void)
     func stop()
@@ -50,7 +50,7 @@ final class BatchedMotionStreamer: MotionStreamer {
     private let manager = CMBatchedSensorManager()
     private var tasks: [Task<Void, Never>] = []
 
-    func start(onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
+    func start(captureRaw: Bool, onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
                onRaw: @escaping @Sendable ([RawAccelFrame]) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void) {
         // CMBatchedSensorManager isn't marked Sendable, but its update sequences are meant to be
@@ -69,7 +69,7 @@ final class BatchedMotionStreamer: MotionStreamer {
                 if !Task.isCancelled { onFailure(error) }
             }
         })
-        if CMBatchedSensorManager.isAccelerometerSupported {
+        if captureRaw && CMBatchedSensorManager.isAccelerometerSupported {
             tasks.append(Task.detached(priority: .userInitiated) {
                 do {
                     for try await batch in manager.accelerometerUpdates() {
@@ -102,7 +102,7 @@ final class LegacyMotionStreamer: MotionStreamer {
         return q
     }()
 
-    func start(onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
+    func start(captureRaw: Bool, onMotion: @escaping @Sendable ([MotionFrame]) -> Void,
                onRaw: @escaping @Sendable ([RawAccelFrame]) -> Void,
                onFailure: @escaping @Sendable (Error) -> Void) {
         guard manager.isDeviceMotionAvailable else {
