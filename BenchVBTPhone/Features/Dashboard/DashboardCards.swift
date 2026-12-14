@@ -1,188 +1,166 @@
 import SwiftUI
 import VBTCore
 
-// MARK: - Hero
-
-/// The most recent session: best rep velocity, zone, top set and totals.
-struct DashboardHeroCard: View {
+struct DashboardSessionCard: View {
     let session: WorkoutDay
-    /// Best estimated 1RM for the top set's lift, from this session.
-    var estimate: E1RMEstimate? = nil
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Accessibility text sizes stack the card's side-by-side halves.
-    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
-
-    private var isToday: Bool { Calendar.current.isDateInToday(session.day) }
-
-    /// "Fastest rep · 135 lb" — the load gives the number context.
-    private var fastestLabel: String {
-        guard let best = session.bestMCV,
-              let set = session.sets.first(where: { $0.bestMCV == best }) else { return "Fastest rep" }
-        return "Fastest rep · \(Fmt.weight(set.weightLb)) lb"
-    }
+    let estimate: (lift: Exercise, estimate: E1RMEstimate)?
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 16) {
-                AdaptiveStack(verticalSpacing: 4) {
-                    Label(isToday ? "TODAY'S SESSION" : "LAST SESSION · \(Fmt.relativeDay(session.day).uppercased())",
-                          systemImage: isToday ? "flame.fill" : "clock.arrow.circlepath")
-                        .font(.eyebrow)
-                        .foregroundStyle(isToday ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(.secondary))
-                    Spacer()
-                    if let start = session.sets.first?.date {
-                        Text(SetFormat.time(start))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                AdaptiveStack(alignment: .bottom, verticalSpacing: 16) {
-                    if let best = session.bestMCV {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(fastestLabel)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                Text(Fmt.mcv(best))
-                                    .heroNumberFont()
-                                    .foregroundStyle(Theme.accentGradient)
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                Text("m/s")
-                                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                            let zone = VelocityZone(mcv: best)
-                            Pill(text: zone.name, color: zone.color, systemImage: "bolt.fill")
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                        // The headline speed keeps its width; the top-set caption wraps instead.
-                        .layoutPriority(1)
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Logged manually")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Text(session.topSet.map(SetFormat.load) ?? "—")
-                                .heroNumberFont()
-                                .monospacedDigit()
-                            Pill(text: "No velocity data", color: .secondary, systemImage: "pencil")
-                        }
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                    }
-                    Spacer(minLength: large ? 0 : 12)
-                    if let top = session.topSet {
-                        VStack(alignment: large ? .leading : .trailing, spacing: 4) {
-                            Text("TOP SET").font(.eyebrow).foregroundStyle(.secondary)
-                            Text(SetFormat.load(top))
-                                .font(.system(.title2, design: .rounded, weight: .bold))
-                                .monospacedDigit()
-                            if let estimate {
-                                // Labelled per set so it doesn't read as a contradiction of the
-                                // lift-wide "Likely …" range on Trends. The number gets its own
-                                // line so a range never breaks across lines.
-                                VStack(alignment: large ? .leading : .trailing, spacing: 0) {
-                                    Text("This set: est. 1RM")
-                                    Text(estimate.isLowerBound ? "\(E1RMFormat.value(estimate)) lb"
-                                                               : "\(E1RMFormat.range(estimate)) lb")
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                        .padding(.bottom, 4)
-                    }
-                }
-
-                Divider()
-
-                AdaptiveStack(spacing: 12) {
-                    StatTile(title: "Sets", value: "\(session.sets.count)")
+            VStack(alignment: .leading, spacing: 12) {
+                Text(Calendar.current.isDateInToday(session.day) ? "Today’s session" : "Session · \(Fmt.day(session.day))")
+                    .font(.headline)
+                AdaptiveStack(spacing: 10) {
+                    StatTile(title: "Sets", value: "\(session.sets.filter { $0.reps > 0 }.count)")
                     StatTile(title: "Reps", value: "\(session.totalReps)")
                     StatTile(title: "Volume", value: SetFormat.compactVolume(session.volumeLb), unit: "lb")
+                }
+                if let top = session.topSet {
+                    Divider()
+                    LabeledContent("Top set", value: "\(top.exercise.shortName) · \(top.loadLabel)")
+                        .font(.subheadline.weight(.medium))
+                }
+                if let estimate {
+                    AdaptiveStack {
+                        Text("\(estimate.lift.shortName) · Session est. 1RM")
+                        Spacer(minLength: 0)
+                        Text("\(E1RMFormat.value(estimate.estimate)) lb").bold().monospacedDigit()
+                    }.font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
     }
 }
 
-// MARK: - Latest set
-
-/// Rep-by-rep bars for the most recent velocity set. Tapping opens the detail.
-struct DashboardLatestSetCard: View {
-    let set: BenchSet
-    let threshold: Double
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var large: Bool { dynamicTypeSize.isAccessibilitySize }
+struct FirstRepComparison: View {
+    let current: SetRecord
+    let previous: SetRecord
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let m = SetVelocityMetrics(set: set, fallbackThreshold: threshold)
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                AdaptiveStack(alignment: .top, verticalSpacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("LATEST SET").font(.eyebrow).foregroundStyle(.secondary)
-                        Text(SetFormat.load(set))
-                            .font(.system(.title2, design: .rounded, weight: .bold))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .fixedSize()
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+        AdaptiveStack(spacing: 10, verticalSpacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("First rep at \(Fmt.weight(current.weightLb)) lb")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(Fmt.day(previous.date)) · \(previous.reps) reps")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                if let v = current.firstRepMCV, let old = previous.firstRepMCV, old > 0 {
+                    let change = v - old
+                    Text("\(Fmt.delta(change)) m/s")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                        .foregroundStyle(change >= 0 ? Theme.accent : Theme.accentSecondary)
+                    Text("\(Fmt.mcv(old)) → \(Fmt.mcv(v)) m/s")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                } else {
+                    Text("First speed unavailable").font(.caption).foregroundStyle(Theme.muted)
+                }
+            }.monospacedDigit()
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+/// A compact report on Today, with a taller chart and the actual cue metadata in History.
+struct SetReport: View {
+    let metrics: SetVelocityMetrics
+    var detailed = false
+    var previous: SetRecord? = nil
+    var compact = false
+
+    var body: some View {
+        let r = metrics.record
+        let event = r.targetEvent
+        ReportCard(padding: compact ? 15 : 20) {
+            VStack(alignment: .leading, spacing: detailed ? 15 : compact ? 7 : 12) {
+                AdaptiveStack(verticalSpacing: 4) {
+                    ReportLabel(r.exercise.name, color: Theme.mint)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 5) {
+                        let day = Calendar.current.isDateInToday(r.date) && !detailed ? "Last set" : Fmt.relativeDay(r.date)
+                        Text("\(day) · \(SetFormat.time(r.date))")
+                        if !detailed { Image(systemName: "chevron.right").font(.caption2.bold()) }
+                    }.font(.caption.weight(.medium)).foregroundStyle(Theme.mist)
+                }
+                SetHeadline(weight: r.weightLb, reps: r.reps, size: detailed ? 50 : compact ? 39 : 44)
+                if !r.outcomeSummary.isEmpty, r.missedReps == 0 || r.failedAttempts + r.spottedReps + r.correction.extra > 0 {
+                    Text(r.outcomeSummary).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.amber)
+                }
+                if r.missedReps > 0 {
+                    Text(r.completionSummary).font(.subheadline.weight(.medium))
+                }
+                if r.reps == 0 {
+                    Text("No completed reps. This attempt stays in History and adds no volume, PR or strength estimate.")
+                        .font(.footnote).foregroundStyle(Theme.mist)
+                } else if r.isManualEntry {
+                    Label(r.isTestedMax ? "Tested max" : "Logged by hand", systemImage: r.isTestedMax ? "trophy.fill" : "pencil")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mist)
+                } else if r.missedReps > 0, detailed {
+                    Text("The added reps have no measured speed or known position. First rep and final loss are unavailable.")
+                        .font(.footnote).foregroundStyle(Theme.mist)
+                }
+                if r.mayHaveShortLastRep {
+                    Label("Short last rep. Check the count.", systemImage: "ruler")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.amber)
+                }
+                if metrics.hasVelocity {
+                    if detailed {
+                        AdaptiveStack(verticalSpacing: 3) {
+                            ReportLabel("Rep speed")
+                            Spacer(minLength: 0)
+                            Text("Mean concentric · m/s").font(.caption).foregroundStyle(Theme.mist)
+                        }
                     }
-                    Spacer(minLength: large ? 0 : nil)
-                    if let loss = m.velocityLoss {
-                        VStack(alignment: large ? .leading : .trailing, spacing: 4) {
-                            Text("VELOCITY LOSS").font(.eyebrow).foregroundStyle(.secondary)
-                            Text(Fmt.percent(loss))
-                                .font(.statNumber)
-                                .foregroundStyle(velocityLossColor(loss, threshold: m.threshold))
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                            Text(m.crossedThreshold ? "Hit your \(Fmt.percent(m.threshold)) target" : "Target \(Fmt.percent(m.threshold))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                    SetRepChart(mcvs: metrics.mcvs, rackLine: metrics.rackLine, labelsAllBars: true,
+                                height: detailed ? 165 : compact ? 110 : 126, targetRep: event.firstRep,
+                                detectionNumbers: metrics.detectionNumbers)
+                    if detailed {
+                        AdaptiveStack(alignment: .top, spacing: 12) {
+                            StatTile(title: "Best speed", value: Fmt.mcv(metrics.best), unit: "m/s", tint: Theme.mint)
+                            StatTile(title: "Final loss", value: Fmt.percent(metrics.velocityLoss))
+                        }
+                        if let line = metrics.rackLine { SetRackLineLegend(rackLine: line, threshold: metrics.threshold) }
+                    } else {
+                        AdaptiveStack(alignment: .firstTextBaseline, spacing: 8, verticalSpacing: 4) {
+                            Text("Best \(Fmt.mcv(metrics.best)) m/s")
+                                .foregroundStyle(Theme.mint)
+                            Spacer(minLength: 0)
+                            if let loss = metrics.velocityLoss {
+                                Text("Final loss \(Fmt.percent(loss))")
+                            }
+                        }.font(.system(.subheadline, design: .rounded, weight: .semibold)).monospacedDigit()
+                    }
+                }
+                if let status = r.targetDescription {
+                    Label(status, systemImage: metrics.crossedThreshold ? "flag.fill" : "scope")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(metrics.crossedThreshold ? Theme.amber : Theme.mist)
+                    if event.firstRep == nil, r.edits == nil, r.spottedReps == 0 {
+                        TwoRepContext(speeds: r.repMCVs, threshold: metrics.threshold)
+                    }
+                    if detailed {
+                        if let requested = event.hapticRep {
+                            Text("Watch buzz requested on detection \(requested).")
+                                .font(.caption).foregroundStyle(Theme.mist)
+                        } else if event.firstRep != nil && !event.isEstimate && r.measurement?.build != "sample" {
+                            Text("No live target buzz was requested.").font(.caption).foregroundStyle(Theme.mist)
                         }
                     }
                 }
-
-                SetRepChart(mcvs: m.mcvs, rackLine: m.rackLine, height: 150)
-                    .id(set.uuid)
-
-                AdaptiveStack(verticalSpacing: 8) {
-                    if let rack = m.rackLine {
-                        SetRackLineLegend(rackLine: rack, threshold: m.threshold)
-                    }
-                    Spacer(minLength: large ? 0 : nil)
-                    HStack(spacing: 3) {
-                        Text("Details")
-                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                if detailed, r.edits != nil, metrics.hasVelocity {
+                    Text(event.enabled
+                         ? "Bars show completed detections. The target uses the original watch readings."
+                         : "Bars use the original detection numbers for completed reps.")
+                        .font(.caption).foregroundStyle(Theme.mist)
+                }
+                if let previous, metrics.hasVelocity {
+                    Rectangle().fill(.white.opacity(0.15)).frame(height: 1)
+                    FirstRepComparison(current: r, previous: previous)
                 }
             }
+            .contentShape(Rectangle())
         }
-        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
-    }
-
-    private var subtitle: String {
-        let day = Calendar.current.isDateInToday(set.date) ? SetFormat.time(set.date)
-            : "\(Fmt.relativeDay(set.date)) · \(SetFormat.time(set.date))"
-        let best = SetVelocityMetrics(set: set, fallbackThreshold: threshold).best
-        return "\(set.exercise.shortName) · \(day) · best \(Fmt.mcv(best)) m/s"
     }
 }
 
@@ -255,7 +233,7 @@ struct DashboardWeekCard: View {
         }
         let elapsed = now.timeIntervalSince(week.start)
         func sum(_ from: Date, _ to: Date) -> Totals {
-            let s = sets.filter { $0.date >= from && $0.date <= to }
+            let s = sets.filter { $0.reps > 0 && $0.date >= from && $0.date <= to }
             return Totals(sessions: Set(s.map { cal.startOfDay(for: $0.date) }).count,
                           reps: s.reduce(0) { $0 + $1.reps },
                           volume: s.reduce(0) { $0 + $1.weightLb * Double($1.reps) })
@@ -298,7 +276,7 @@ struct DashboardSyncStatus: View {
 
     private func text(now: Date) -> String {
         if !sync.isPaired { return "Apple Watch not paired" }
-        if !sync.isWatchAppInstalled { return "Install BenchVBT on your Apple Watch" }
+        if !sync.isWatchAppInstalled { return "Install Repvel on your Apple Watch" }
         guard let last = sync.lastReceived else { return "Waiting for the first set from Apple Watch" }
         let ago = now.timeIntervalSince(last) < 60 ? "just now"
             : last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))

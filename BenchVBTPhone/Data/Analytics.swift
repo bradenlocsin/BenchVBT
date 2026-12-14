@@ -11,7 +11,7 @@ struct WorkoutDay: Identifiable, Hashable {
     var totalReps: Int { sets.reduce(0) { $0 + $1.reps } }
     var volumeLb: Double { sets.reduce(0) { $0 + $1.weightLb * Double($1.reps) } }
     /// Heaviest set (most reps breaks ties).
-    var topSet: BenchSet? { sets.max { ($0.weightLb, $0.reps) < ($1.weightLb, $1.reps) } }
+    var topSet: BenchSet? { sets.filter { $0.reps > 0 }.max { ($0.weightLb, $0.reps) < ($1.weightLb, $1.reps) } }
     var bestMCV: Double? { sets.compactMap(\.bestMCV).max() }
 }
 

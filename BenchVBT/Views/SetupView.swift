@@ -2,12 +2,40 @@ import SwiftData
 import SwiftUI
 import VBTCore
 
+enum WatchPalette {
+    static let mint = Color(red: 0.19, green: 0.88, blue: 0.67)
+    static let sky = Color(red: 0.34, green: 0.77, blue: 1)
+    static let amber = Color(red: 1, green: 0.78, blue: 0.35)
+    static let ink = Color(red: 0.03, green: 0.075, blue: 0.11)
+    static let muted = Color(red: 0.66, green: 0.75, blue: 0.80)
+}
+
+struct WatchSetButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(.headline, design: .rounded, weight: .semibold))
+            .foregroundStyle(WatchPalette.ink)
+            .frame(maxWidth: .infinity, minHeight: 42)
+            .background(LinearGradient(colors: [WatchPalette.mint, WatchPalette.sky], startPoint: .leading, endPoint: .trailing), in: Capsule())
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.72 : 1)
+            .contentShape(Capsule())
+    }
+}
+
 struct SetupView: View {
     @Environment(SetSession.self) private var session
     @Environment(\.modelContext) private var context
     @AppStorage(SettingsKeys.exercise) private var exerciseRaw = Exercise.benchPress.rawValue
     @State private var weight: Double = 225
     @State private var pickingExercise = false
+    @State private var correcting = false
+    @State private var reviewingEmpty = false
+    @State private var discardConfirmation = false
+    @State private var traceError: String?
+    @State private var enteringWeight = false
+    @State private var weightText = ""
     @AppStorage(SettingsKeys.threshold) private var threshold: Double = 20
     @AppStorage(SettingsKeys.debugDump) private var debugDump = false
     @State private var crown: Double = 225
@@ -18,26 +46,35 @@ struct SetupView: View {
 
     private var exercise: Exercise { Exercise(stored: exerciseRaw) }
 
+    private var recent: BenchSet? {
+        guard let at = session.lastSavedAt, Date.now.timeIntervalSince(at) < 15 * 60 else { return nil }
+        return session.lastSaved
+    }
+
     private var subtitle: String {
-        let base = exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))% speed" : "Speed only · no target buzz"
+        let base = exercise.hasVelocityTargetBuzz ? "Target −\(Int(threshold))%" : "Speed only"
         return debugDump ? base + " · debug" : base
     }
 
     var body: some View {
-        // Scrolls by touch: with the spotted button, End Workout and a status line this is
+        // Scrolls by touch: with corrections, End Workout and a status line this is
         // taller than a 40/41 mm screen. The crown stays on the weight (it holds focus).
         ScrollView {
-            VStack(spacing: 4) {
+            VStack(spacing: recent == nil ? 4 : 1) {
+                if session.pendingSave != nil || session.emptyDraft != nil { recovery }
+                if let last = recent {
+                    lastSet(last)
+                }
                 Button { pickingExercise = true } label: {
                     HStack(spacing: 3) {
                         Text(exercise.name.uppercased())
                         if exercise.isBeta { Text("BETA").foregroundStyle(.orange) }
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold))
                     }
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(.caption, design: .rounded, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WatchPalette.mint)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Lift: \(exercise.name)\(exercise.isBeta ? ", beta" : "")")
@@ -46,8 +83,8 @@ struct SetupView: View {
                     armsButton
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text("\(Int(weight))")
-                        .font(.system(size: 52, weight: .bold, design: .rounded))
+                    Text("\(LiftLoad.label(weight))")
+                        .font(.system(size: recent == nil ? 52 : 37, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -58,7 +95,7 @@ struct SetupView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Weight")
-                .accessibilityValue("\(Int(weight)) pounds")
+                .accessibilityValue("\(LiftLoad.label(weight)) pounds")
                 .accessibilityHint("Turn the Digital Crown, or swipe up or down, to change")
                 .accessibilityAdjustableAction { direction in
                     switch direction {
@@ -67,14 +104,19 @@ struct SetupView: View {
                     @unknown default: break
                     }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { weightText = LiftLoad.label(weight); enteringWeight = true }
+                .accessibilityAction(named: "Enter weight") { weightText = LiftLoad.label(weight); enteringWeight = true }
                 .focusable()
                 .focused($weightFocused)
                 .prefersDefaultFocus(in: focusNamespace)
                 .digitalCrownRotation($crown, from: exercise.minWeightLb, through: 995, by: 5,
                                       sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if recent == nil {
+                    Text(subtitle)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(WatchPalette.muted)
+                }
 
                 Button {
                     Task { await session.start(exercise: exercise, weightLb: weight, thresholdPercent: threshold, recordDebug: debugDump) }
@@ -82,11 +124,24 @@ struct SetupView: View {
                     Label("Start Set", systemImage: "play.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .tint(.green)
-
-                if let last = session.lastSaved, let at = session.lastSavedAt,
-                   Date.now.timeIntervalSince(at) < 15 * 60 {
-                    spottedButton(last)
+                .buttonStyle(WatchSetButton())
+                .padding(.horizontal, 6)
+                .disabled(session.pendingSave != nil || session.emptyDraft != nil)
+                if recent != nil {
+                    Text(subtitle).font(.caption2).foregroundStyle(WatchPalette.muted)
+                }
+                if let last = recent, session.availableTraceID == last.uuid {
+                    Button("Keep trace on iPhone") {
+                        do { try session.keepTrace(for: last) }
+                        catch { traceError = error.localizedDescription }
+                    }.font(.caption2).tint(WatchPalette.sky).padding(.top, 8)
+                }
+                Text(exercise == .benchPress ? "Hold still at lockout" : exercise.setupCue)
+                    .font(.caption2).multilineTextAlignment(.center).foregroundStyle(WatchPalette.muted)
+                    .padding(.top, 2)
+                if let syncIssue = session.syncIssue {
+                    Text(syncIssue).font(.caption2).foregroundStyle(.orange)
+                    Button("Retry Sync") { WatchSync.shared.retrySync() }
                 }
 
                 if session.workout.isRunning {
@@ -102,7 +157,7 @@ struct SetupView: View {
         }
         .focusScope(focusNamespace)
         .onChange(of: crown) { _, newValue in
-            weight = (newValue / 5).rounded() * 5
+            weight = (newValue * 10).rounded() / 10
             UserDefaults.standard.set(weight, forKey: SettingsKeys.weight(for: exercise))
         }
         .onAppear {
@@ -131,7 +186,32 @@ struct SetupView: View {
             }
             .navigationTitle("Lift")
         }
-        .navigationTitle("BenchVBT")
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $correcting) {
+            if let last = session.lastSaved { FixSetSheet(set: last) }
+        }
+        .sheet(isPresented: $reviewingEmpty) {
+            if let draft = session.emptyDraft {
+                CorrectionSheet(record: draft) { result in session.save(result, context: context) }
+            }
+        }
+        .sheet(isPresented: $enteringWeight) {
+            Form {
+                TextField("Weight in lb", text: $weightText)
+                if let value = LiftLoad.parse(weightText, for: exercise) {
+                    Button("Use \(LiftLoad.label(value)) lb") {
+                        crown = value
+                        enteringWeight = false
+                    }
+                } else { Text("Enter \(LiftLoad.label(exercise.minWeightLb))–995 lb").font(.caption) }
+            }
+        }
+        .confirmationDialog("Discard unsaved set?", isPresented: $discardConfirmation) {
+            Button("Discard", role: .destructive) { session.clearDraft() }
+        }
+        .alert("Trace unavailable", isPresented: Binding(get: { traceError != nil }, set: { if !$0 { traceError = nil } })) {
+            Button("OK") { traceError = nil }
+        } message: { Text(traceError ?? "") }
     }
 
     /// Both arms ⇄ one arm, for lifts done either way. One-arm sets are kept as their own lift
@@ -160,21 +240,45 @@ struct SetupView: View {
         crown = weight
     }
 
-    /// One tap after re-racking: "my spotter helped with the last rep". Tap again to undo.
-    private func spottedButton(_ set: BenchSet) -> some View {
-        let marked = set.spottedReps > 0
-        return Button {
-            session.markLastSetSpotted(marked ? 0 : 1, context: context)
-        } label: {
-            VStack(spacing: 0) {
-                Text(marked ? "Last rep spotted ✓" : "Last rep spotted?")
-                    .font(.footnote.weight(.semibold))
-                Text(marked ? "\(set.loadLabel) · tap to undo" : "Saved \(set.loadLabel)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+    private var recovery: some View {
+        VStack {
+            if let pending = session.pendingSave {
+                Text("Unsaved · \(pending.exercise.shortName) × \(pending.reps)").foregroundStyle(.orange)
+                Button("Retry Save") { session.save(pending, context: context) }.tint(.mint)
+            } else {
+                Text("No reps detected").foregroundStyle(.orange)
+                Button("Review Set") { reviewingEmpty = true }
             }
-            .frame(maxWidth: .infinity)
+            Button("Discard", role: .destructive) { discardConfirmation = true }
         }
-        .tint(marked ? .orange : .gray)
+        .font(.footnote)
+    }
+
+    private func lastSet(_ last: BenchSet) -> some View {
+        VStack(spacing: 3) {
+            if let record = session.records.first {
+                Label("PR · \(record.title)", systemImage: "trophy.fill")
+                    .font(.caption2.bold()).foregroundStyle(.yellow)
+            }
+            Button { correcting = true } label: {
+                VStack(spacing: 1) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text("Fix last set").fontWeight(.semibold)
+                    }.foregroundStyle(WatchPalette.mint)
+                    Text("\(last.exercise.shortName) · \(last.loadLabel)").monospacedDigit()
+                    if !last.record.outcomeSummary.isEmpty {
+                        Text(last.record.outcomeSummary).foregroundStyle(WatchPalette.amber)
+                    }
+                }
+                .font(.caption2)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(Color.white.opacity(0.115), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            }.buttonStyle(.plain).padding(.horizontal, 6)
+            if last.record.mayHaveShortLastRep {
+                Text("Short last rep. Check the count.").font(.caption2).foregroundStyle(.orange)
+            }
+        }
     }
 }

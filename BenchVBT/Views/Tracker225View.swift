@@ -1,6 +1,7 @@
 import Charts
 import SwiftData
 import SwiftUI
+import VBTCore
 
 /// Plateau check at one bench weight: reps, best MCV, first-rep MCV. If first-rep MCV at the
 /// same weight is trending up, you're getting stronger even when reps don't move.
@@ -8,7 +9,7 @@ import SwiftUI
 /// Why not a fixed 225: it only helped people whose working weight is 225. It now defaults to
 /// the bench weight you've done most often (heaviest on a tie), and you can pick another.
 struct Tracker225View: View {
-    @Query(filter: #Predicate<BenchSet> { $0.exerciseRaw == "bench" }, sort: \BenchSet.date)
+    @Query(filter: #Predicate<BenchSet> { $0.exerciseRaw == "bench" && $0.reps > 0 }, sort: \BenchSet.date)
     private var benchSets: [BenchSet]
     @AppStorage("tracker.weightLb") private var picked: Double = 0
 
@@ -65,7 +66,7 @@ struct Tracker225View: View {
             }
 
             if velocityPoints.count >= 2 {
-                Section("1st-rep MCV (m/s)") {
+                Section("First speed (m/s)") {
                     Chart {
                         ForEach(velocityPoints) { p in
                             LineMark(x: .value("Date", p.date), y: .value("1st rep", p.first))
@@ -94,12 +95,12 @@ struct Tracker225View: View {
                                 Text(String(format: "best %.2f", b))
                                 if let d = delta(at: i) {
                                     Text(String(format: "%+.2f", d))
-                                        .foregroundStyle(d >= 0 ? .green : .red)
+                                        .foregroundStyle(d >= 0 ? .mint : .secondary)
                                 }
                             }
                             .font(.caption2.monospacedDigit())
                         } else {
-                            Text("no velocity data").font(.caption2).foregroundStyle(.secondary)
+                            Text("First speed unavailable").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -115,7 +116,8 @@ struct Tracker225View: View {
     /// First-rep MCV change vs. the previous set at this weight that had velocity data.
     private func delta(at index: Int) -> Double? {
         guard let current = sets[index].firstRepMCV else { return nil }
-        let previous = sets[..<index].last { $0.firstRepMCV != nil }?.firstRepMCV
+        let previous = TrainingComparison.previous(exercise: .benchPress, weight: load, before: sets[index].date,
+                                                   history: sets.map(\.record))?.firstRepMCV
         return previous.map { current - $0 }
     }
 }

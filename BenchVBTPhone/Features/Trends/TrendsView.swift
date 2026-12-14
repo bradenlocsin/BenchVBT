@@ -10,14 +10,17 @@ struct TrendsView: View {
     @AppStorage(PhoneSettingsKeys.mvt) private var benchMVT: Double = OneRepMax.benchMVT
     @AppStorage("trends.exercise") private var exerciseRaw = Exercise.benchPress.rawValue
 
-    private var exercise: Exercise { Exercise(stored: exerciseRaw) }
+    private var exercise: Exercise {
+        let selected = Exercise(stored: exerciseRaw)
+        return loggedExercises.contains(selected) ? selected : (loggedExercises.first ?? .benchPress)
+    }
     /// Lifts with at least one set, bench always first.
     private var loggedExercises: [Exercise] {
-        let have = Set(allSets.map(\.exerciseRaw))
-        return Exercise.allCases.filter { $0 == .benchPress || have.contains($0.rawValue) }
+        let have = Set(allSets.filter { $0.reps > 0 }.map(\.exerciseRaw))
+        return Exercise.allCases.filter { have.contains($0.rawValue) }
     }
     /// Trends are per lift: a squat and a bench don't share a load–velocity profile.
-    private var sets: [BenchSet] { allSets.filter { $0.exerciseRaw == exercise.rawValue } }
+    private var sets: [BenchSet] { allSets.filter { $0.exerciseRaw == exercise.rawValue && $0.reps > 0 } }
     /// The bench MVT is user-tunable in Settings; other lifts use literature defaults.
     private var estimator: StrengthEstimator { Analytics.estimator(exercise, benchMVT: benchMVT) }
     @AppStorage("trends.range") private var range: TrendsRange = .twelveWeeks
@@ -27,10 +30,18 @@ struct TrendsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     if loggedExercises.count > 1 {
-                        Picker("Lift", selection: $exerciseRaw.animation(.snappy)) {
-                            ForEach(loggedExercises) { Text($0.shortName).tag($0.rawValue) }
+                        Menu {
+                            Picker("Lift", selection: Binding(get: { exercise.rawValue }, set: { exerciseRaw = $0 })) {
+                                ForEach(loggedExercises) { Text($0.name).tag($0.rawValue) }
+                            }
+                        } label: {
+                            HStack {
+                                Text(exercise.name).font(.headline)
+                                Spacer()
+                                Image(systemName: "chevron.up.chevron.down")
+                            }.padding().background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.innerCornerRadius))
                         }
-                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Choose lift, \(exercise.name)")
                         .padding(.horizontal, Theme.screenPadding)
                         .padding(.top, 8)
                     }
@@ -38,7 +49,7 @@ struct TrendsView: View {
                         Card {
                             EmptyStateView(
                                 title: "No trends yet",
-                                message: "Save a few \(exercise.shortName.lowercased()) sets from BenchVBT on your Apple Watch. Your strength estimate, bar-speed trends and weekly volume will appear here.",
+                                message: "Save a few \(exercise.shortName.lowercased()) sets from Repvel on your Apple Watch. Your strength estimate, bar-speed trends and weekly volume will appear here.",
                                 systemImage: "chart.xyaxis.line")
                         }
                         .padding(.horizontal, Theme.screenPadding)
@@ -71,7 +82,7 @@ struct TrendsView: View {
             }
 
             VStack(spacing: 12) {
-                HStack(alignment: .center) {
+                AdaptiveStack(alignment: .center) {
                     SectionHeader(title: "Progress")
                     Picker("Range", selection: $range.animation(.snappy)) {
                         ForEach(TrendsRange.allCases) { Text($0.label).tag($0) }

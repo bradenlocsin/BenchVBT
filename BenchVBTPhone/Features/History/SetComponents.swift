@@ -13,22 +13,30 @@ struct SetVelocityMetrics {
     /// The app-wide threshold, used when the set doesn't record its own.
     let fallbackThreshold: Double
 
-    var hasVelocity: Bool { !set.repMCVs.isEmpty }
-    /// Clean (unassisted) reps — what every stat is computed from.
-    var mcvs: [Double] { self.set.cleanMCVs }
-    /// Every rep including spotted ones, for the rep table.
-    var allMCVs: [Double] { self.set.repMCVs }
-    var best: Double? { self.set.bestMCV ?? mcvs.max() }
-    var first: Double? { self.set.firstRepMCV }
+    let record: SetRecord
+
+    init(set: BenchSet, fallbackThreshold: Double) {
+        self.set = set
+        self.fallbackThreshold = fallbackThreshold
+        self.record = set.record
+    }
+
+    var hasVelocity: Bool { !mcvs.isEmpty }
+    var mcvs: [Double] { record.cleanMCVs }
+    var allMCVs: [Double] { record.repMCVs }
+    var best: Double? { mcvs.max() }
+    var first: Double? { record.firstRepMCV }
+    var detectionNumbers: [Int] { record.cleanIndices.map { $0 + 1 } }
     var average: Double? {
         mcvs.isEmpty ? nil : mcvs.reduce(0, +) / Double(mcvs.count)
     }
-    var peakMax: Double? { self.set.repPeakVelocities.prefix(set.reps).max() }
+    var peakMax: Double? { record.cleanPeaks.max() }
     var averageDuration: Double? {
-        let d = self.set.repDurations.prefix(set.reps)
+        let d = record.cleanDurations
         return d.isEmpty ? nil : d.reduce(0, +) / Double(d.count)
     }
     var velocityLoss: Double? {
+        guard record.hasCompleteSpeeds else { return nil }
         if let v = self.set.velocityLossPercent { return v }
         guard let best, let last = mcvs.last else { return nil }
         return VelocityLoss.percent(best: best, current: last)
@@ -36,12 +44,15 @@ struct SetVelocityMetrics {
     /// Threshold in effect for this set, %.
     var threshold: Double { self.set.thresholdPercent ?? fallbackThreshold }
     /// MCV at which the set reaches its velocity-loss target.
-    var rackLine: Double? { best.map { $0 * (1 - threshold / 100) } }
+    var rackLine: Double? {
+        guard record.targetEvent.enabled, let recorded = self.set.thresholdPercent else { return nil }
+        return allMCVs.max().map { $0 * (1 - recorded / 100) }
+    }
     var bestRepIndex: Int? { best.flatMap { b in mcvs.firstIndex(of: b) } }
-    var zone: VelocityZone? { best.map(VelocityZone.init(mcv:)) }
+    var zone: VelocityZone? { self.set.exercise == .benchPress ? best.map(VelocityZone.init(mcv:)) : nil }
     var estimatedOneRepMax: Double { OneRepMax.epley(weightLb: set.weightLb, reps: set.reps) }
     var volume: Double { self.set.weightLb * Double(set.reps) }
-    var crossedThreshold: Bool { (velocityLoss ?? 0) >= threshold }
+    var crossedThreshold: Bool { record.targetEvent.firstRep != nil }
 }
 
 enum SetFormat {
@@ -61,70 +72,108 @@ enum SetFormat {
 
 // MARK: - Rep chart
 
-/// Rep-by-rep MCV bars, coloured by velocity zone, with the dashed target line.
+/// Zero-based live and saved speeds. Cut the grid away under each number so
+/// no line can cross the text, even over the report’s subtle gradient.
 struct SetRepChart: View {
     let mcvs: [Double]
     let rackLine: Double?
-    /// Label every bar (detail screen) instead of only the best rep.
     var labelsAllBars = false
     var height: CGFloat = 160
+    var targetRep: Int?
+    var detectionNumbers: [Int] = []
+    var followLast = false
+    @ScaledMetric(relativeTo: .caption) private var labelSize: CGFloat = 12
+    @Environment(\.dynamicTypeSize) private var size
 
-    @State private var grown = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var fontSize: CGFloat { min(23, labelSize) }
+    private var bestIndex: Int? { mcvs.max().flatMap { mcvs.firstIndex(of: $0) } }
+    private func number(_ i: Int) -> Int { detectionNumbers.indices.contains(i) ? detectionNumbers[i] : i + 1 }
 
     var body: some View {
-        // Axis labels get huge at accessibility sizes: fewer of them, and a taller plot to hold them.
-        let large = dynamicTypeSize.isAccessibilitySize
-        let best = mcvs.max() ?? 1
-        let bestIndex = mcvs.firstIndex(of: best)
-        let top = max(best, rackLine ?? 0) * 1.22
+        let h = size.isAccessibilitySize ? max(210, height) : height
+        GeometryReader { proxy in
+            // Keep a five-rep set in view even on a small phone at accessibility sizes.
+            let minBarWidth = fontSize * (labelsAllBars ? (size.isAccessibilitySize ? 2.56 : 3.05) : 2.3)
+            let width = max(proxy.size.width, CGFloat(mcvs.count) * minBarWidth)
+            ScrollView(.horizontal) {
+                plot(width: width, height: h)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollIndicators(width > proxy.size.width ? .automatic : .hidden, axes: .horizontal)
+            .defaultScrollAnchor(followLast ? .trailing : .leading)
+        }
+        .frame(height: h)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Rep speeds")
+    }
 
-        Chart {
-            ForEach(Array(mcvs.enumerated()), id: \.offset) { i, v in
-                BarMark(x: .value("Rep", "\(i + 1)"),
-                        y: .value("MCV", grown ? v : 0),
-                        width: .ratio(mcvs.count > 8 ? 0.68 : 0.5))
-                    .foregroundStyle(VelocityZone(mcv: v).color.gradient)
-                    .cornerRadius(6, style: .continuous)
-                    .annotation(position: .top, spacing: 4) {
-                        if labelsAllBars || i == bestIndex {
-                            Text(Fmt.mcv(v))
-                                .scaledSystemFont(size: 10, weight: i == bestIndex ? .bold : .medium, design: .rounded, relativeTo: .caption2)
-                                .monospacedDigit()
-                                .foregroundStyle(i == bestIndex ? .primary : .secondary)
-                                .padding(.horizontal, 3)
-                                .background(Theme.card, in: Capsule())
-                                .opacity(grown ? 1 : 0)
-                        }
+    private func plot(width: CGFloat, height: CGFloat) -> some View {
+        let top = max(0.001, max(mcvs.max() ?? 0, rackLine ?? 0))
+        let baseline = height - fontSize * 1.9
+        let scale = max(12, baseline - fontSize * 2.8) / top
+        let y = rackLine.map { baseline - $0 * scale }
+        let step = width / CGFloat(max(mcvs.count, 1))
+        func labelCenter(_ value: Double) -> CGFloat {
+            let label = baseline - max(3, scale * value) - fontSize * 1.05
+            guard let y, abs(y - label) < fontSize * 0.85 else { return label }
+            return max(fontSize, y - fontSize)
+        }
+        return ZStack(alignment: .topLeading) {
+            ZStack {
+                ForEach(0..<4) { index in
+                    Rectangle().fill(Color.primary.opacity(index == 0 ? 0.24 : 0.085))
+                        .frame(width: width, height: index == 0 ? 1 : 0.75)
+                        .position(x: width / 2, y: baseline - CGFloat(index) * scale * top / 3)
+                }
+                if let y {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: width, y: y))
+                    }.stroke(Theme.chartAmber.opacity(0.85), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+                }
+            }
+            .frame(width: width, height: height)
+            .mask {
+                Path { path in
+                    path.addRect(CGRect(x: 0, y: 0, width: width, height: height))
+                    let w = min(step, fontSize * 2.75)
+                    for i in mcvs.indices where labelsAllBars || i == bestIndex {
+                        path.addRect(CGRect(x: step * (CGFloat(i) + 0.5) - w / 2, y: labelCenter(mcvs[i]) - fontSize * 0.65,
+                                            width: w, height: fontSize * 1.3))
                     }
+                }.fill(style: FillStyle(eoFill: true))
             }
-            if let rackLine {
-                RuleMark(y: .value("Target", rackLine))
-                    .foregroundStyle(Theme.danger.opacity(0.85))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
+            .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                ForEach(Array(mcvs.enumerated()), id: \.offset) { i, v in
+                    let best = i == bestIndex
+                    let hit = number(i) == targetRep
+                    let bar = max(3, scale * v)
+                    ZStack(alignment: .topLeading) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(hit ? Theme.chartAmber : best ? Theme.chartMint : Theme.chartBlue)
+                            .frame(width: min(49, step * 0.72), height: bar)
+                            .position(x: step / 2, y: baseline - bar / 2)
+                        if labelsAllBars || best {
+                            Text(Fmt.mcv(v))
+                                .font(.system(size: fontSize, weight: best ? .bold : .semibold, design: .rounded))
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+                                .foregroundStyle(best ? Theme.accent : Color.primary)
+                                .padding(.horizontal, 2)
+                                .position(x: step / 2, y: labelCenter(v))
+                        }
+                        Text("\(number(i))")
+                            .font(.system(size: fontSize, weight: hit || best ? .bold : .medium, design: .rounded))
+                            .foregroundStyle(hit ? Theme.warning : best ? Theme.accent : Theme.muted)
+                            .position(x: step / 2, y: baseline + fontSize * 1.1)
+                    }
+                    .frame(width: step, height: height)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Rep \(number(i))\(best ? ", fastest" : "")\(hit ? ", target reached" : "")")
+                    .accessibilityValue("\(Fmt.mcv(v)) meters per second")
+                }
             }
-        }
-        .chartYScale(domain: 0...top)
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: large ? 2 : 4)) { _ in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(.quaternary)
-                AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1)))
-                    .font(.caption2)
-            }
-        }
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisValueLabel().font(.caption2)
-            }
-        }
-        .frame(height: large ? height * 1.4 : height)
-        .task {
-            try? await Task.sleep(for: .milliseconds(80))
-            withAnimation(.spring(duration: 0.7, bounce: 0.15)) { grown = true }
-        }
-        .accessibilityLabel("Rep velocities")
-        .accessibilityValue(mcvs.enumerated().map { "Rep \($0.offset + 1): \(Fmt.mcv($0.element)) metres per second" }
-            .joined(separator: ", "))
+        }.frame(width: width, height: height)
     }
 }
 
@@ -136,17 +185,39 @@ struct SetRackLineLegend: View {
     var body: some View {
         HStack(spacing: 6) {
             Capsule()
-                .stroke(Theme.danger, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                .stroke(Theme.warning, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 .frame(width: 18, height: 1.5)
             Text("Target")
-                .foregroundStyle(Theme.danger)
+                .foregroundStyle(Theme.warning)
                 .fontWeight(.semibold)
             Text("\(Fmt.mcv(rackLine)) m/s · \(Fmt.percent(threshold)) loss")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption)
+    }
+}
+
+/// Explain the one case in which the latest bar is below the target line
+/// but the tracker has not yet crossed. Use unrounded speeds for the check.
+struct TwoRepContext: View {
+    let speeds: [Double]
+    let threshold: Double
+
+    var body: some View {
+        if let latest = speeds.last, let best = speeds.max(), speeds.count >= 2,
+           VelocityLoss.percent(best: best, current: latest) >= threshold {
+            let mean = speeds.suffix(2).reduce(0, +) / 2
+            let loss = VelocityLoss.percent(best: best, current: mean)
+            if loss < threshold {
+                let rounded = (loss * 10).rounded() / 10
+                Text(rounded < threshold
+                     ? "Last two reps averaged \(String(format: "%.1f", loss))% loss, below \(Fmt.percent(threshold))."
+                     : "The last two reps averaged just under \(Fmt.percent(threshold)) loss.")
+                    .font(.caption).foregroundStyle(Theme.mist)
+            }
+        }
     }
 }
 
@@ -156,15 +227,15 @@ struct SetRackLineLegend: View {
 struct HistoryMiniBars: View {
     let mcvs: [Double]
     var height: CGFloat = 22
+    var targetIndex: Int?
 
     var body: some View {
         let top = mcvs.max() ?? 1
-        let low = (mcvs.min() ?? 0) * 0.6
         HStack(alignment: .bottom, spacing: 2) {
-            ForEach(Array(mcvs.prefix(15).enumerated()), id: \.offset) { _, v in
+            ForEach(Array(mcvs.prefix(15).enumerated()), id: \.offset) { i, v in
                 Capsule(style: .continuous)
-                    .fill(VelocityZone(mcv: v).color)
-                    .frame(width: 3.5, height: max(3, height * (v - low) / max(top - low, 0.01)))
+                    .fill(i == targetIndex ? Theme.chartAmber : v == top ? Theme.chartMint : Theme.chartBlue)
+                    .frame(width: 4, height: max(3, height * v / max(top, 0.01)))
             }
         }
         .frame(height: height, alignment: .bottom)
@@ -191,20 +262,22 @@ struct HistorySetRow: View {
                     if m.hasVelocity {
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .center, spacing: 12) {
-                                HistoryMiniBars(mcvs: m.mcvs)
+                                HistoryMiniBars(mcvs: m.mcvs, targetIndex: m.record.targetEvent.firstRep.flatMap { m.detectionNumbers.firstIndex(of: $0) })
                                 bestMCV(m).fixedSize()
                                 lossPill(m)
                             }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .center, spacing: 12) {
-                                    HistoryMiniBars(mcvs: m.mcvs)
+                                    HistoryMiniBars(mcvs: m.mcvs, targetIndex: m.record.targetEvent.firstRep.flatMap { m.detectionNumbers.firstIndex(of: $0) })
                                     bestMCV(m)
                                 }
                                 lossPill(m)
                             }
                         }
                     } else {
-                        if set.isTestedMax {
+                        if !set.isManualEntry {
+                            Pill(text: set.reps == 0 ? "0 completed" : "No speeds", color: Theme.warning)
+                        } else if set.isTestedMax {
                             Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
                         } else {
                             Pill(text: "Manual", color: .secondary, systemImage: "pencil")
@@ -219,7 +292,7 @@ struct HistorySetRow: View {
                     Spacer(minLength: 4)
 
                     if m.hasVelocity {
-                        HistoryMiniBars(mcvs: m.mcvs)
+                        HistoryMiniBars(mcvs: m.mcvs, targetIndex: m.record.targetEvent.firstRep.flatMap { m.detectionNumbers.firstIndex(of: $0) })
                         Spacer(minLength: 4)
                         VStack(alignment: .trailing, spacing: 4) {
                             bestMCV(m)
@@ -227,7 +300,9 @@ struct HistorySetRow: View {
                         }
                         .frame(minWidth: 64, alignment: .trailing)
                     } else {
-                        if set.isTestedMax {
+                        if !set.isManualEntry {
+                            Pill(text: set.reps == 0 ? "0 completed" : "No speeds", color: Theme.warning)
+                        } else if set.isTestedMax {
                             Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
                         } else {
                             Pill(text: "Manual", color: .secondary, systemImage: "pencil")
@@ -259,7 +334,10 @@ struct HistorySetRow: View {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            Text((set.exercise == .benchPress ? "" : "\(set.exercise.shortName) · ")
+            if !set.record.outcomeSummary.isEmpty {
+                Text(set.record.outcomeSummary).font(.caption).foregroundStyle(Theme.warning)
+            }
+            Text("\(set.exercise.shortName) · "
                  + (showsDate ? "\(Fmt.shortDay(set.date)) · \(SetFormat.time(set.date))" : SetFormat.time(set.date)))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -282,7 +360,9 @@ struct HistorySetRow: View {
     @ViewBuilder
     private func lossPill(_ m: SetVelocityMetrics) -> some View {
         if let loss = m.velocityLoss {
-            Pill(text: "−\(Fmt.percent(loss))", color: velocityLossColor(loss, threshold: m.threshold))
+            Text("−\(Fmt.percent(loss))")
+                .font(.system(.caption, design: .rounded, weight: .semibold))
+                .foregroundStyle(Theme.muted)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()

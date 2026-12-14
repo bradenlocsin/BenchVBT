@@ -12,13 +12,13 @@ struct TrendsStrengthHeroCard: View {
     private var exercise: Exercise { model.exercise }
 
     var body: some View {
-        Card {
+        ReportCard {
             VStack(alignment: .leading, spacing: 14) {
                 AdaptiveStack(spacing: 6, verticalSpacing: 8) {
                     HStack(spacing: 6) {
-                        Text("ESTIMATED 1RM")
+                        Text("\(exercise.shortName.uppercased()) · EST. 1RM")
                             .font(.eyebrow)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.mist)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         if !exercise.hasPublishedMVT {
@@ -47,7 +47,7 @@ struct TrendsStrengthHeroCard: View {
     }
 
     private func deltaColor(_ d: Double) -> Color {
-        d >= 0.5 ? Theme.accent : d <= -0.5 ? Theme.danger : .secondary
+        d >= 0.5 ? Theme.accent : d <= -0.5 ? Theme.accentSecondary : .secondary
     }
 
     private func estimateBody(_ estimate: E1RMEstimate) -> some View {
@@ -55,7 +55,7 @@ struct TrendsStrengthHeroCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(E1RMFormat.value(estimate))
-                        .font(.heroNumber)
+                        .heroNumberFont()
                         .foregroundStyle(Theme.accentGradient)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -63,7 +63,7 @@ struct TrendsStrengthHeroCard: View {
                         .contentTransition(.numericText())
                     Text("lb")
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.mist)
                 }
                 if !estimate.isLowerBound {
                     Text("Likely \(E1RMFormat.range(estimate)) lb")
@@ -72,7 +72,7 @@ struct TrendsStrengthHeroCard: View {
                 }
                 Text(caption(estimate))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mist)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -92,7 +92,7 @@ struct TrendsStrengthHeroCard: View {
 
             Text(footnote)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.mist)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -115,10 +115,14 @@ struct TrendsStrengthHeroCard: View {
 
     private var footnote: String {
         let f = model.breakdown.failure
-        var text = "An estimate, not a tested max."
+        var text = "Your estimate uses the sets you’ve logged."
         if !f.isPersonal {
             let left = FailureVelocity.setsNeeded - f.grinderSets
-            text += " After \(left) more set\(left == 1 ? "" : "s") near failure it learns your own failure speed."
+            if left > 0 {
+                text += " Repvel needs at least \(left) more set\(left == 1 ? "" : "s") near failure to estimate your failure speed."
+            } else {
+                text += " Your recent sets still give an uncertain failure speed, so the estimate uses the default."
+            }
         }
         if exercise.hasPublishedMVT && model.breakdown.profile == nil {
             text += " The load–velocity profile joins in once the last 2 weeks include a set at 75%+ of your max and a load at least 25% lighter."
@@ -130,15 +134,15 @@ struct TrendsStrengthHeroCard: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: "scalemass")
                 .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(Theme.accentGradient)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 44, height: 44)
                 .background(Theme.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 6) {
                 Text("Not enough data yet")
                     .font(.headline)
-                Text("BenchVBT estimates your 1RM from your reps and how slow your last reps get. Sets that end near failure give the best estimate.")
+                Text("Repvel estimates your 1RM from your reps and how slow your last reps get. Sets that end near failure give the best estimate.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.mist)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -183,37 +187,37 @@ struct TrendsProfileChartCard: View {
     private var chart: some View {
         Chart {
             ForEach(points) { p in
-                PointMark(x: .value("Weight", p.weight), y: .value("MCV", p.mcv))
+                PointMark(x: .value("Weight", p.weight), y: .value("Rep speed", p.mcv))
                     .foregroundStyle(VelocityZone(mcv: p.mcv).color.opacity(0.85))
                     .symbolSize(42)
             }
 
             // Fit over the lifted range…
-            LineMark(x: .value("Weight", lo), y: .value("MCV", profile.velocity(atLoad: lo)), series: .value("Line", "Fit"))
+            LineMark(x: .value("Weight", lo), y: .value("Rep speed", profile.velocity(atLoad: lo)), series: .value("Line", "Fit"))
                 .foregroundStyle(Color.primary.opacity(0.75))
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-            LineMark(x: .value("Weight", hi), y: .value("MCV", profile.velocity(atLoad: hi)), series: .value("Line", "Fit"))
+            LineMark(x: .value("Weight", hi), y: .value("Rep speed", profile.velocity(atLoad: hi)), series: .value("Line", "Fit"))
                 .foregroundStyle(Color.primary.opacity(0.75))
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
 
             // …projected out to the MVT.
-            LineMark(x: .value("Weight", hi), y: .value("MCV", profile.velocity(atLoad: hi)), series: .value("Line", "Projection"))
+            LineMark(x: .value("Weight", hi), y: .value("Rep speed", profile.velocity(atLoad: hi)), series: .value("Line", "Projection"))
                 .foregroundStyle(Color.primary.opacity(0.45))
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 5]))
-            LineMark(x: .value("Weight", e1rm), y: .value("MCV", mvt), series: .value("Line", "Projection"))
+            LineMark(x: .value("Weight", e1rm), y: .value("Rep speed", mvt), series: .value("Line", "Projection"))
                 .foregroundStyle(Color.primary.opacity(0.45))
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [3, 5]))
 
             RuleMark(y: .value("MVT", mvt))
-                .foregroundStyle(Theme.danger.opacity(0.6))
+                .foregroundStyle(Theme.accentSecondary.opacity(0.6))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .annotation(position: .top, alignment: .leading, spacing: 3) {
                     Text("MVT \(Fmt.mcv(mvt))")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.danger)
+                        .foregroundStyle(Theme.accentSecondary)
                 }
 
-            PointMark(x: .value("Weight", e1rm), y: .value("MCV", mvt))
+            PointMark(x: .value("Weight", e1rm), y: .value("Rep speed", mvt))
                 .symbol {
                     Circle()
                         .fill(Theme.accentGradient)

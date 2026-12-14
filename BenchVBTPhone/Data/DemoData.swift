@@ -2,20 +2,76 @@ import Foundation
 import SwiftData
 import VBTCore
 
-/// Realistic sample history for the simulator / screenshots. Launch with `-demo` to wipe
-/// the store and load it. Never used unless that argument is passed.
+/// Interactive previews consume values only. Debug screenshots get their own in-memory
+/// container and preference suite, with no WatchConnectivity or Health writes.
 enum DemoData {
-    static var isRequested: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
-
-    @MainActor
-    static func loadIfRequested(into context: ModelContext) {
-        guard isRequested else { return }
-        try? context.delete(model: BenchSet.self)
-        try? context.delete(model: BodyWeightEntry.self)
-        for r in makeRecords() { context.insert(BenchSet(record: r)) }
-        for e in makeBodyWeights() { context.insert(e) }
-        try? context.save()
+    static var isRequested: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-demo") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        #else
+        false
+        #endif
     }
+
+    @MainActor static let defaults: UserDefaults = isRequested
+        ? UserDefaults(suiteName: "Repvel.Simulator.Sample")! : .standard
+
+    static var sampleSpeeds: [Double] { [0.41, 0.43, 0.39, 0.34, 0.28] }
+
+    static func live(speeds: [Double], exercise: Exercise = .benchPress, start: Date = .now) -> LiveSetState {
+        var tracker = SetVelocityTracker(thresholdPercent: 20)
+        for speed in speeds { _ = tracker.add(mcv: speed) }
+        let crossing = exercise.hasVelocityTargetBuzz ? tracker.firstCrossing : nil
+        return LiveSetState(phase: .running, weightLb: exercise.defaultWeightLb, repCount: speeds.count,
+                            lastMCV: speeds.last, bestMCV: tracker.bestMCV, dropPercent: tracker.velocityLossPercent,
+                            thresholdPercent: 20, rackIt: crossing != nil, repMCVs: speeds, startedAt: start,
+                            exercise: exercise, firstTargetRep: crossing)
+    }
+
+    #if DEBUG
+    @MainActor
+    static func makeContainer() throws -> ModelContainer {
+        let memory = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: BenchSet.self, BodyWeightEntry.self, configurations: memory)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-firstLaunch") { defaults.removeObject(forKey: UpdateLog.lastSeenKey) }
+        if args.contains("-upgrade") { defaults.set("1.7", forKey: UpdateLog.lastSeenKey) }
+        if args.contains("-emptyDemo") { return container }
+        for r in makeRecords() { container.mainContext.insert(BenchSet(record: r)) }
+        if args.contains("-missedOHP") || args.contains("-failedBench") || args.contains("-spottedBench") {
+            let overhead = args.contains("-missedOHP")
+            let speeds = overhead ? [0.34, 0.36, 0.31, 0.28, 0.27, 0.22, 0.19] : [0.15]
+            var set = SetRecord(date: .now, weightLb: overhead ? 95 : 240, reps: speeds.count, repMCVs: speeds,
+                                bestMCV: speeds.max(), thresholdPercent: overhead ? nil : 20,
+                                exercise: overhead ? .overheadPress : .benchPress)
+            if overhead {
+                set = set.correcting(RepCorrection(outcomes: Array(repeating: .completed, count: 7), unmeasured: 1))
+            } else if args.contains("-failedBench") {
+                set = set.correcting(RepCorrection(outcomes: [.failed]))
+            } else {
+                set.reps = 0
+                set.spottedReps = 1
+                set.bestMCV = nil
+            }
+            container.mainContext.insert(BenchSet(record: set))
+        }
+        if args.contains("-manyLifts") {
+            for (i, lift) in Exercise.allCases.enumerated() {
+                let s = SetRecord(date: .now.addingTimeInterval(Double(-i * 150)), weightLb: lift.defaultWeightLb,
+                                  reps: 5, repMCVs: sampleSpeeds, bestMCV: sampleSpeeds.max(),
+                                  velocityLossPercent: live(speeds: sampleSpeeds).dropPercent, thresholdPercent: 20,
+                                  exercise: lift)
+                container.mainContext.insert(BenchSet(record: s))
+            }
+        }
+        if args.contains("-latestManual") {
+            container.mainContext.insert(BenchSet(date: .now, weightLb: 227.5, reps: 3, isManualEntry: true))
+        }
+        for e in makeBodyWeights() { container.mainContext.insert(e) }
+        try container.mainContext.save()
+        return container
+    }
+    #endif
 
     /// ~7 weeks, two sessions a week, slowly getting stronger.
     static func makeRecords(now: Date = .now) -> [SetRecord] {
@@ -28,6 +84,8 @@ enum DemoData {
             let daysAgo = (sessions - 1 - k) * 7 / 2
             guard let day = cal.date(byAdding: .day, value: -daysAgo, to: cal.startOfDay(for: now)),
                   var t = cal.date(bySettingHour: 17, minute: 30, second: 0, of: day) else { continue }
+            if daysAgo == 0 { t = max(day, now.addingTimeInterval(-1_200)) }
+            let pace = daysAgo == 0 ? min(1, max(0, now.timeIntervalSince(t) - 1) / 720) : 1
             let progress = Double(k) / Double(sessions - 1)
             let e1rm = 246 + 16 * progress                     // 246 → 262 lb
             func velocity(_ w: Double) -> Double { 1.85 - (1.85 - OneRepMax.benchMVT) * w / e1rm }
@@ -53,8 +111,11 @@ enum DemoData {
                     repDurations: mcvs.enumerated().map { i, v in 1.0 + 0.45 / max(v, 0.2) + Double(i) * 0.04 },
                     bestMCV: best,
                     velocityLossPercent: VelocityLoss.percent(best: best, current: mcvs.last!),
-                    thresholdPercent: 20))
-                t = t.addingTimeInterval(fixedReps == nil ? 240 : 120)
+                    thresholdPercent: 20, measurement: SetMeasurement(
+                        build: "sample", exercise: .benchPress, sources: ["Sample"],
+                        target: TargetEvent(enabled: true, firstRep: live(speeds: mcvs).firstTargetRep),
+                        detections: [], bootReferenceSeconds: 0)))
+                t = t.addingTimeInterval((fixedReps == nil ? 240 : 120) * pace)
             }
         }
         // Pre-app history, as on the watch.
@@ -76,7 +137,7 @@ enum DemoData {
                   let t = cal.date(bySettingHour: 7, minute: Int(rng.next() * 40), second: 0, of: day) else { continue }
             let trend = 184.0 + 3.0 * Double(daysAgo) / 70
             let lb = (trend + rng.normal() * 0.6 + sin(Double(daysAgo) / 3) * 0.3) * 10
-            out.append(BodyWeightEntry(date: t, weightLb: lb.rounded() / 10))
+            out.append(BodyWeightEntry(date: min(now, t), weightLb: lb.rounded() / 10))
         }
         return out
     }

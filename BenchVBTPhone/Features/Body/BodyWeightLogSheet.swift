@@ -66,7 +66,7 @@ struct BodyWeightLogSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
                         .fontWeight(.semibold)
-                        .disabled(saving || !(50...700).contains(weight))
+                        .disabled(saving || !(50...700).contains(Double(text.replacingOccurrences(of: ",", with: ".")) ?? 0))
                 }
             }
             .onAppear {
@@ -99,16 +99,19 @@ struct BodyWeightLogSheet: View {
         defer { saving = false }
         let lb = (weight * 10).rounded() / 10
         let entry = BodyWeightEntry(date: date, weightLb: lb)
-        if saveToHealth {
+        error = nil
+        context.insert(entry)
+        do { try context.commitChanges() }
+        catch { self.error = "Couldn’t save locally. Try again."; return }
+        if saveToHealth && HealthService.shared.isAvailable {
             do {
                 entry.healthSampleID = try await HealthService.shared.saveBodyWeight(lb: lb, date: date)
+                do { try context.commitChanges() } catch { self.error = "Saved in both places. Couldn’t link the readings." }
             } catch {
                 // Still keep the reading locally; Health access may have been declined.
                 self.error = "Saved here, but not to Apple Health."
             }
         }
-        context.insert(entry)
-        try? context.save()
         if error == nil { dismiss() } else {
             try? await Task.sleep(for: .seconds(1.2))
             dismiss()

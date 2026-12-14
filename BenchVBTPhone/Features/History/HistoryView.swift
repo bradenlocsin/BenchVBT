@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import VBTCore
 
 /// Every saved set, grouped by training day, newest first.
 struct HistoryView: View {
@@ -10,6 +11,8 @@ struct HistoryView: View {
 
     @State private var filter = HistoryFilter.all
     @State private var loadFilter: Double?
+    @State private var liftFilter: Exercise?
+    @State private var deleteError: String?
     @State private var showingAdd = false
     @State private var addKind = HistoryManualSetSheet.Kind.set
 
@@ -18,9 +21,10 @@ struct HistoryView: View {
             switch filter {
             case .all: true
             case .velocity: !s.isManualEntry && !s.repMCVs.isEmpty
-            case .manual: s.isManualEntry || s.repMCVs.isEmpty
+            case .manual: s.isManualEntry
             }
         }
+        .filter { s in liftFilter.map { s.exercise == $0 } ?? true }
         .filter { s in loadFilter.map { s.weightLb == $0 } ?? true }
     }
 
@@ -50,18 +54,21 @@ struct HistoryView: View {
                         Button("Log a set", systemImage: "square.and.pencil") { addKind = .set; showingAdd = true }
                         Button("Log a tested max", systemImage: "trophy") { addKind = .testedMax; showingAdd = true }
                     } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add")
-                        .accessibilityLabel("Log a set")
+                    .accessibilityLabel("Log a set")
                 }
             }
+            .alert("Couldn’t delete set", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+                Button("OK") { deleteError = nil }
+            } message: { Text(deleteError ?? "") }
             .onAppear {
+                guard DemoData.isRequested else { return }
                 // `-logSet` opens the manual-entry sheet on launch (for screenshots).
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-logSet") { showingAdd = true }
                 if args.contains("-logMax") { addKind = .testedMax; showingAdd = true }
             }
             .sheet(isPresented: $showingAdd, onDismiss: { addKind = .set }) {
-                HistoryManualSetSheet(defaultWeight: 225, kind: addKind)
+                HistoryManualSetSheet(exercise: liftFilter ?? NextSetStore.exercise, kind: addKind)
             }
         }
     }
@@ -78,7 +85,7 @@ struct HistoryView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Clear filter") {
-                            withAnimation { filter = .all; loadFilter = nil }
+                            withAnimation { filter = .all; loadFilter = nil; liftFilter = nil }
                         }
                         .font(.subheadline.weight(.semibold))
                     }
@@ -119,7 +126,7 @@ struct HistoryView: View {
         .animation(.default, value: filtered.count)
     }
 
-    private var isFiltering: Bool { filter != .all || loadFilter != nil }
+    private var isFiltering: Bool { filter != .all || loadFilter != nil || liftFilter != nil }
 
     private var filterMenu: some View {
         Menu {
@@ -128,9 +135,15 @@ struct HistoryView: View {
                     Label(f.title, systemImage: f.systemImage).tag(f)
                 }
             }
+            Picker("Lift", selection: $liftFilter.animation()) {
+                Text("All lifts").tag(Exercise?.none)
+                ForEach(Exercise.allCases.filter { e in sets.contains { $0.exercise == e } }) { e in
+                    Text(e.name).tag(Optional(e))
+                }
+            }.pickerStyle(.menu)
             Picker("Load", selection: $loadFilter.animation()) {
                 Text("All loads").tag(Double?.none)
-                ForEach(Analytics.loads(sets), id: \.weightLb) { load in
+                ForEach(Analytics.loads(sets.filter { liftFilter == nil || $0.exercise == liftFilter }), id: \.weightLb) { load in
                     Text("\(Fmt.weight(load.weightLb)) lb  ·  \(load.count) sets").tag(Double?.some(load.weightLb))
                 }
             }
@@ -139,15 +152,16 @@ struct HistoryView: View {
             Image(systemName: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
         .accessibilityLabel("Filter")
+        .onChange(of: liftFilter) { loadFilter = nil }
     }
 
     private func delete(_ set: BenchSet) {
         let id = set.uuid
-        withAnimation {
+        do {
             modelContext.delete(set)
-            try? modelContext.save()
-        }
-        sync.sendDeletion([id])
+            try modelContext.commitChanges()
+            sync.sendDeletion([id])
+        } catch { deleteError = error.localizedDescription }
     }
 }
 
@@ -180,12 +194,12 @@ private struct HistoryDayHeader: View {
     var body: some View {
         AdaptiveStack(alignment: .firstTextBaseline, verticalSpacing: 2) {
             Text(Fmt.relativeDay(day.day))
-                .font(.title3.weight(.bold))
+                .font(.system(.title3, design: .rounded, weight: .bold))
                 .foregroundStyle(Color.primary)
             Spacer(minLength: 8)
             Text(summary)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .monospacedDigit()
         }
         .textCase(nil)

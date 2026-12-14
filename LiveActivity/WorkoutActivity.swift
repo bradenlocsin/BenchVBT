@@ -27,6 +27,9 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         /// Newest last, at most `maxBars`.
         var repMCVs: [Double] = []
         var isEnding: Bool = false
+        var setID: UUID?
+        var targetRep: Int?
+        var setStart: Date?
 
         // Resting
         var restSince: Date?
@@ -34,6 +37,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var lastSetBestMCV: Double?
         var lastSetDropPercent: Double?
         var lastSetWeightLb: Double?
+        var lastSetID: UUID?
 
         static let maxBars = 12
     }
@@ -55,9 +59,14 @@ struct EndSetIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "End Set"
     static let isDiscoverable = false
 
+    @Parameter(title: "Set identifier") var identifier: String?
+    @Parameter(title: "Set start") var startedAt: Date?
+    init() {}
+    init(id: UUID?, start: Date?) { identifier = id?.uuidString; startedAt = start }
+
     func perform() async throws -> some IntentResult {
         #if !LOCK_SCREEN_EXTENSION
-        await LockScreenActions.endSet()
+        await LockScreenActions.endSet(id: identifier.flatMap(UUID.init(uuidString:)), start: startedAt)
         #endif
         return .result()
     }
@@ -92,13 +101,13 @@ struct AdjustNextWeightIntent: LiveActivityIntent {
     }
 }
 
-struct FinishWorkoutIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Finish Workout"
+struct DismissActivityIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Dismiss Repvel card"
     static let isDiscoverable = false
 
     func perform() async throws -> some IntentResult {
         #if !LOCK_SCREEN_EXTENSION
-        await LockScreenActions.finish()
+        await LockScreenActions.dismiss()
         #endif
         return .result()
     }

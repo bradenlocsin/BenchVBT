@@ -13,105 +13,110 @@ struct SettingsView: View {
 
     @State private var syncRequested = false
     @State private var confirmDelete = false
+    @State private var sample = false
+    @State private var welcome = false
+    @State private var showPairing = false
+    @State private var deleteIssue: String?
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 Form {
                     watchSection
+                    Section("Practice and setup") {
+                        Button("Explore sample workout", systemImage: "play.circle") { sample = true }
+                        Button("Setup guide", systemImage: "applewatch") { welcome = true }
+                    }
                     lockScreenSection
                     trainingSection
                     estimateSection
                     SettingsZonesSection().id("zones")
                     dataSection.id("data")
+                    if !DemoData.isRequested {
+                        Section {
+                            ForEach(sync.traceIDs, id: \.self) { id in TraceLink(id: id) }
+                        } header: { Text("Optional diagnostics") } footer: {
+                            Text("Turn on Buffer last set in Repvel on your watch. After a set, choose Keep trace on iPhone before starting the next one. Up to five kept traces expire after seven days. Sharing is always your choice.")
+                        }
+                    }
                     aboutSection.id("about")
                 }
                 .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .screenBackground()
                 .navigationTitle("Settings")
                 .onAppear { TrendsDebug.scroll(proxy) }
+                .sheet(isPresented: $sample) { SampleWorkoutView() }
+                .sheet(isPresented: $showPairing) {
+                    NavigationStack {
+                        ScrollView { WatchSetupStatus().padding() }.screenBackground().navigationTitle("Watch setup")
+                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPairing = false } } }
+                    }
+                }
+                .fullScreenCover(isPresented: $welcome) { WelcomeView() }
+                .alert("Couldn’t delete data", isPresented: Binding(get: { deleteIssue != nil }, set: { if !$0 { deleteIssue = nil } })) {
+                    Button("OK") { deleteIssue = nil }
+                } message: { Text(deleteIssue ?? "") }
             }
         }
     }
 
     // MARK: - Apple Watch
 
-    private var watchStatus: (title: String, color: Color) {
-        if !sync.isPaired { return ("No Apple Watch paired", .secondary) }
-        if !sync.isWatchAppInstalled { return ("BenchVBT not installed on watch", Theme.warning) }
-        if sync.isReachable { return ("Connected", Theme.accent) }
-        return ("Paired", Theme.accentSecondary)
+    private var watchStatus: String {
+        if !sync.isPaired { return "Pair your Apple Watch" }
+        if !sync.isWatchAppInstalled { return "Install Repvel on watch" }
+        return sync.isReachable ? "Connected" : "Paired · watch idle"
+    }
+
+    private var syncDetail: String {
+        if let issue = sync.syncIssue { return issue }
+        if !sync.ready { return "Track reps and speed on your wrist. Your saved sets sync here." }
+        if let last = sync.lastReceived { return "Last synced \(last.formatted(.relative(presentation: .named)))" }
+        return "Waiting for your first set."
     }
 
     private var watchSection: some View {
         Section {
-            HStack(spacing: 14) {
-                Image(systemName: "applewatch")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(watchStatus.color.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(watchStatus.title).font(.headline)
-                    Group {
-                        if let last = sync.lastReceived {
-                            Text("Last synced \(last.formatted(.relative(presentation: .named)))")
-                        } else {
-                            Text("No sets received yet")
+            ReportCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "applewatch").foregroundStyle(Theme.mint)
+                        ReportLabel("Apple Watch", color: Theme.mint)
+                        Spacer(minLength: 0)
+                        if sync.ready {
+                            Image(systemName: sync.isReachable ? "checkmark.circle.fill" : "moon.fill")
+                                .foregroundStyle(Theme.mint).accessibilityHidden(true)
                         }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    Text(watchStatus).font(.system(.title2, design: .rounded, weight: .bold))
+                    Text(syncDetail).font(.subheadline).foregroundStyle(Theme.mist)
+                    Button {
+                        guard sync.ready else { showPairing = true; return }
+                        sync.retrySync()
+                        sync.requestFullHistory()
+                        withAnimation(.snappy) { syncRequested = true }
+                        Task {
+                            try? await Task.sleep(for: .seconds(2.5))
+                            withAnimation(.snappy) { syncRequested = false }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: sync.ready ? (syncRequested ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath") : "arrow.right.circle")
+                            Text(sync.ready ? (syncRequested ? "Requested" : "Sync now") : "Watch setup")
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                        }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.mint)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .background(Theme.mint.opacity(0.14), in: Capsule())
+                    }.buttonStyle(.plain).disabled(syncRequested)
                 }
             }
-            .padding(.vertical, 4)
-
-            // Wraps onto extra lines at large text sizes instead of truncating each chip to "P…".
-            FlowLayout(spacing: 6, lineSpacing: 6) {
-                statusChip("Paired", on: sync.isPaired)
-                statusChip("App installed", on: sync.isWatchAppInstalled)
-                statusChip("Reachable", on: sync.isReachable)
-            }
-            .listRowSeparator(.hidden, edges: .top)
-
-            Button {
-                sync.requestFullHistory()
-                withAnimation(.snappy) { syncRequested = true }
-                Task {
-                    try? await Task.sleep(for: .seconds(2.5))
-                    withAnimation(.snappy) { syncRequested = false }
-                }
-            } label: {
-                HStack {
-                    Label(syncRequested ? "Requested" : "Sync now",
-                          systemImage: syncRequested ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
-                        .contentTransition(.symbolEffect(.replace))
-                    Spacer()
-                }
-            }
-            .disabled(!sync.isPaired || syncRequested)
-            .sensoryFeedback(.success, trigger: syncRequested) { _, new in new }
-        } header: {
-            Text("Apple Watch")
-        } footer: {
-            Text(sync.isPaired
-                 ? "Sets sync automatically after you save them on the watch. Sync now asks the watch to resend its full history."
-                 : "Pair an Apple Watch and install BenchVBT on it to record bar speed and sync your sets here.")
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
-    }
-
-    private func statusChip(_ title: String, on: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: on ? "checkmark.circle.fill" : "xmark.circle")
-            Text(title)
-        }
-        .font(.caption.weight(.semibold))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .foregroundStyle(on ? Theme.accent : .secondary)
-        .background((on ? Theme.accent : Color.secondary).opacity(0.12), in: Capsule())
-        .lineLimit(1)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(on ? "Yes" : "No")
     }
 
     // MARK: - Training
@@ -140,11 +145,11 @@ struct SettingsView: View {
     private var lockScreenSection: some View {
         Section {
             Toggle("Show sets on Lock Screen", isOn: $lockScreenEnabled)
-                .onChange(of: lockScreenEnabled) { _, on in if !on { LockScreenActivity.shared.endNow() } }
+                .onChange(of: lockScreenEnabled) { _, on in if !on && !DemoData.isRequested { LockScreenActivity.shared.endNow() } }
         } header: {
             Text("Lock Screen (beta)")
         } footer: {
-            Text("Starting a set puts it on your Lock Screen and Dynamic Island: live reps and speed with an End Set button, then a rest timer with ±5 lb and Start for the next set. It goes away after 45 minutes of rest, or tap ✕.")
+            Text("See live reps, end a set or time your rest. Tap × to dismiss the card. Your watch keeps the workout running until you tap End Workout there.")
         }
     }
 
@@ -196,7 +201,7 @@ struct SettingsView: View {
         } header: {
             Text("Training")
         } footer: {
-            Text("Your watch buzzes when bar speed drops this far below your fastest rep. It's a fatigue target, not a failure warning: at **20%** you usually still have several reps left, which is the point, since strength gains come without grinding. **15%** keeps every rep fast for speed and power; **30–40%** takes sets closer to failure for size. The buzz is on for bench and squat; other lifts show speed only for now.")
+            Text("On bench and squat (beta), the stronger buzz means this rep and the average of the last two reached your chosen drop from the fastest rep. A single slow reading may fall below the line without a buzz. Other lifts show speed only.")
         }
     }
 
@@ -250,7 +255,7 @@ struct SettingsView: View {
             }
 
             ShareLink(item: SettingsCSVExport(records: sets.map(\.record)),
-                      preview: SharePreview("BenchVBT sets.csv", image: Image(systemName: "tablecells"))) {
+                      preview: SharePreview("Repvel sets.csv", image: Image(systemName: "tablecells"))) {
                 Label("Export as CSV", systemImage: "square.and.arrow.up")
             }
             .disabled(sets.isEmpty)
@@ -261,30 +266,32 @@ struct SettingsView: View {
                 Label("Delete all data", systemImage: "trash")
                     .foregroundStyle(hasData ? Theme.danger : Color.secondary)
             }
-            .disabled(!hasData)
-            .confirmationDialog("Delete all BenchVBT data?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .disabled(!hasData || DemoData.isRequested)
+            .confirmationDialog("Delete all Repvel data?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete Everything", role: .destructive, action: deleteAll)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes all \(sets.count) sets from this iPhone and from BenchVBT on your Apple Watch, plus all \(bodyWeights.count) body-weight entries. Workouts and weights already saved to Apple Health stay there. It can't be undone — export a CSV first if you want a copy of your sets.")
+                Text("This removes all \(sets.count) sets from this iPhone and from Repvel on your Apple Watch, plus \(bodyWeights.count) body-weight entries and \(sync.traceIDs.count) kept traces with their notes. Apple Health keeps its own copies of workouts and weights. Export a CSV first if you want to keep your sets. This can’t be undone.")
             }
         } header: {
             Text("Data")
         } footer: {
-            Text("The CSV has one row per set: date, lift, weight, reps, best and first-rep MCV, velocity loss, every rep's MCV and whether the last rep was all you had.")
+            Text("Each CSV row includes the exercise, load, completed reps, corrections, original speeds, target and watch timing when available. Raw motion and notes stay separate.")
         }
     }
 
-    private var hasData: Bool { !sets.isEmpty || !bodyWeights.isEmpty }
+    private var hasData: Bool { !sets.isEmpty || !bodyWeights.isEmpty || !sync.traceIDs.isEmpty }
 
     private func deleteAll() {
         let ids = sets.map(\.uuid)
-        withAnimation {
-            context.deleteSets(withIDs: ids)
+        do {
+            for set in sets { context.delete(set) }
             for entry in bodyWeights { context.delete(entry) }
-        }
-        try? context.save()
-        sync.sendDeletion(ids)
+            try context.commitChanges()
+            sync.sendDeletion(ids)
+            // A file can arrive ahead of its set. Remove these unlinked traces too.
+            for id in TraceStore.prune() { sync.removeTrace(id) }
+        } catch { deleteIssue = error.localizedDescription }
     }
 
     // MARK: - About
@@ -301,11 +308,11 @@ struct SettingsView: View {
             HStack(spacing: 14) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 44, height: 44)
                     .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("BenchVBT").font(.headline)
+                    Text("Repvel").font(.headline)
                     Text("Velocity-based strength training").font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -313,8 +320,8 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 aboutStep("applewatch", "Your watch's motion sensors measure how fast the bar moves on every rep.")
-                aboutStep("gauge.with.needle", "As a set gets harder the bar slows. When speed drops past your threshold, that's your fatigue target: stop there, or keep going if you're chasing size.")
-                aboutStep("chart.line.uptrend.xyaxis", "Moving the same weight faster over time means you're getting stronger — Trends shows you exactly that.")
+                aboutStep("gauge.with.needle", "The stronger buzz signals your chosen speed loss on bench and squat. It cannot predict a failed rep.")
+                aboutStep("chart.line.uptrend.xyaxis", "Compare the same lift and weight over time in Trends.")
             }
             .padding(.vertical, 4)
 
