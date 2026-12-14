@@ -1,5 +1,29 @@
 import Foundation
 
+/// One deliberately kept diagnostic. Each switch between sensor sources starts
+/// its own CSV segment and a fresh detector, exactly as on the watch.
+public struct MotionTrace: Codable, Sendable, Identifiable {
+    public var set: SetRecord
+    public var keptAt: Date
+    public var segments: [String]
+    public var notes: String
+    public var id: UUID { self.set.id }
+    public static let lifetime: TimeInterval = 7 * 86_400
+    public var expiresAt: Date { keptAt.addingTimeInterval(Self.lifetime) }
+
+    public init(set: SetRecord, keptAt: Date, segments: [String], notes: String) {
+        self.set = set
+        self.keptAt = keptAt
+        self.segments = segments
+        self.notes = notes
+    }
+
+    public func source(at index: Int) -> String? {
+        guard let sources = self.set.measurement?.sources, sources.indices.contains(index) else { return nil }
+        return sources[index]
+    }
+}
+
 /// Loads a watch debug dump (`motion200.csv`) so real recordings can be replayed through
 /// the detector on the Mac — for calibration and as regression tests.
 public enum DebugTrace {

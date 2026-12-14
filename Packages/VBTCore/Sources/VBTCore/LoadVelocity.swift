@@ -3,6 +3,7 @@ import Foundation
 public enum OneRepMax {
     /// Epley: w × (1 + reps/30); a single is its own 1RM.
     public static func epley(weightLb: Double, reps: Int) -> Double {
+        guard reps > 0 else { return 0 }
         guard reps > 1 else { return weightLb }
         return weightLb * (1 + Double(reps) / 30)
     }
@@ -62,6 +63,6 @@ public struct LoadVelocityProfile: Sendable, Equatable {
 
     /// Build from sets: each set contributes its best (fastest) rep's MCV at its load.
     public static func fit(sets: [SetRecord]) -> LoadVelocityProfile? {
-        fit(sets.compactMap { s in s.bestMCV.map { LoadVelocityPoint(weightLb: s.weightLb, mcv: $0) } })
+        fit(sets.filter { $0.reps > 0 }.compactMap { s in s.bestMCV.map { LoadVelocityPoint(weightLb: s.weightLb, mcv: $0) } })
     }
 }

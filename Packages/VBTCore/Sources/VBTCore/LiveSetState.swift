@@ -22,11 +22,19 @@ public struct LiveSetState: Codable, Sendable, Equatable {
     public var workoutEndedAt: Date?
     /// When the watch produced this snapshot.
     public var sentAt: Date
+    public var preciseSentAt: Double?
+    public var firstTargetRep: Int?
+    public var setID: UUID?
+    public var saveIssue: String?
 
     public init(phase: Phase, weightLb: Double, repCount: Int = 0, lastMCV: Double? = nil,
                 bestMCV: Double? = nil, dropPercent: Double? = nil, thresholdPercent: Double = 20,
                 rackIt: Bool = false, repMCVs: [Double] = [], startedAt: Date? = nil, sentAt: Date = .now,
-                exercise: Exercise? = nil, workoutEndedAt: Date? = nil) {
+                exercise: Exercise? = nil, workoutEndedAt: Date? = nil, firstTargetRep: Int? = nil,
+                setID: UUID? = nil, saveIssue: String? = nil) {
+        self.firstTargetRep = firstTargetRep
+        self.setID = setID
+        self.saveIssue = saveIssue
         self.workoutEndedAt = workoutEndedAt
         self.phase = phase
         self.exercise = exercise
@@ -40,7 +48,18 @@ public struct LiveSetState: Codable, Sendable, Equatable {
         self.repMCVs = repMCVs
         self.startedAt = startedAt
         self.sentAt = sentAt
+        self.preciseSentAt = sentAt.timeIntervalSince1970
     }
 
     public var isActive: Bool { phase != .idle }
+
+    /// Watch builds before 1.7 sent a latched flag and speeds, without a rep number.
+    /// Only reconstruct a crossing the sender actually reported.
+    public var targetRep: Int? {
+        let lift = exercise ?? .benchPress
+        guard lift.hasVelocityTargetBuzz else { return nil }
+        if let firstTargetRep { return firstTargetRep }
+        guard rackIt else { return nil }
+        return TargetEvent.replay(repMCVs, threshold: thresholdPercent, exercise: lift).firstRep
+    }
 }

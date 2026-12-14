@@ -9,10 +9,11 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     public var weightLb: Double
     /// Reps completed without help. Spotted reps are counted separately in `spottedReps`.
     public var reps: Int
-    /// Reps at the end of the set that a spotter helped with. They stay in the per-rep
-    /// arrays (after the clean reps) but are left out of `reps`, best MCV, velocity loss,
-    /// PRs and 1RM estimates.
+    /// Assisted reps are recorded separately and excluded from volume and records.
     public var spottedReps: Int
+    public var edits: RepCorrection?
+    public var measurement: SetMeasurement?
+    public var weightEditedAtSeconds: Double?
     /// Mean concentric velocity per rep, m/s, in rep order.
     public var repMCVs: [Double]
     public var repPeakVelocities: [Double]
@@ -52,7 +53,11 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
                 thresholdPercent: Double? = nil, isManualEntry: Bool = false, spottedReps: Int = 0,
                 exercise: Exercise = .benchPress, lastRepWasMax: Bool? = false,
                 lastRepWasMaxEditedAt: Date? = nil, spottedEditedAt: Date? = nil,
-                exerciseEditedAt: Date? = nil) {
+                exerciseEditedAt: Date? = nil, edits: RepCorrection? = nil, measurement: SetMeasurement? = nil,
+                weightEditedAtSeconds: Double? = nil) {
+        self.edits = edits
+        self.measurement = measurement
+        self.weightEditedAtSeconds = weightEditedAtSeconds
         self.id = id
         self.exerciseEditedAt = exerciseEditedAt
         self.spottedEditedAt = spottedEditedAt
@@ -76,7 +81,7 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         case id, date, exercise, weightLb, reps, spottedReps, repMCVs, repPeakVelocities, repDurations
         case bestMCV, velocityLossPercent, thresholdPercent, isManualEntry
         case lastRepWasMaxIfKnown = "lastRepWasMax", lastRepWasMaxEditedAt, spottedEditedAt
-        case exerciseEditedAt
+        case exerciseEditedAt, edits, measurement, weightEditedAtSeconds
     }
 
     /// Tolerates records from older builds (no `spottedReps`, `lastRepWasMax`).
@@ -100,6 +105,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
         lastRepWasMaxEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastRepWasMaxEditedAt)
         spottedEditedAt = try c.decodeIfPresent(Date.self, forKey: .spottedEditedAt)
         exerciseEditedAt = try c.decodeIfPresent(Date.self, forKey: .exerciseEditedAt)
+        edits = try c.decodeIfPresent(RepCorrection.self, forKey: .edits)
+        measurement = try c.decodeIfPresent(SetMeasurement.self, forKey: .measurement)
+        weightEditedAtSeconds = try c.decodeIfPresent(Double.self, forKey: .weightEditedAtSeconds)
+        if let time = edits?.editedAtSeconds { spottedEditedAt = Date(timeIntervalSince1970: time) }
     }
 
     /// A tested one-rep max logged by hand: a single the lifter says was all they had. The
@@ -109,35 +118,6 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
     /// Clean + spotted reps — every rep the bar went up.
     public var totalReps: Int { reps + spottedReps }
 
-    /// MCVs of the reps done without help.
-    public var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }
-    /// MCVs of the spotted reps (the bar speed at failure, roughly).
-    public var spottedMCVs: [Double] {
-        repMCVs.count > reps ? Array(repMCVs.dropFirst(reps)) : []
-    }
-
-    /// The same set with the last `count` reps marked as spotted (0 clears it). Best MCV and
-    /// velocity loss are recomputed from the clean reps only.
-    public func markingSpotted(_ count: Int) -> SetRecord {
-        var r = self
-        let total = totalReps
-        let n = min(max(count, 0), total)
-        r.reps = total - n
-        r.spottedReps = n
-        if !repMCVs.isEmpty {
-            let clean = r.cleanMCVs
-            if let best = clean.max(), let last = clean.last {
-                r.bestMCV = best
-                r.velocityLossPercent = VelocityLoss.percent(best: best, current: last)
-            } else {
-                r.bestMCV = nil
-                r.velocityLossPercent = nil
-            }
-        }
-        return r
-    }
-
-    public var firstRepMCV: Double? { cleanMCVs.first }
     public var hasVelocity: Bool { !repMCVs.isEmpty }
     /// Tonnage, lb.
     public var volumeLb: Double { weightLb * Double(reps) }
@@ -149,6 +129,10 @@ public struct SetRecord: Codable, Sendable, Identifiable, Hashable {
 public enum SyncProtocol {
     /// [SetRecord] JSON — upsert by id.
     public static let setsKey = "sets"
+    public static let historyResendKey = "historyResend"
+    public static let traceKey = "repvelTrace"
+    public static let deleteTraceKey = "deleteTrace"
+    public static let endSetIDKey = "endSetID"
     /// [UUID] JSON — delete by id (and never accept that id again). Also sent alongside a
     /// full-history request or resend, carrying every deletion the sender remembers.
     public static let deletedKey = "deletedIDs"

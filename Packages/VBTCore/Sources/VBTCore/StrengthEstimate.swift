@@ -14,6 +14,7 @@ extension OneRepMax {
     /// at whole reps ≥ 2 and at a single, and interpolates between a single and a double so the
     /// estimate doesn't jump.
     public static func epley(weightLb: Double, totalReps reps: Double) -> Double {
+        guard reps > 0 else { return 0 }
         guard reps > 1 else { return weightLb }
         if reps < 2 {
             let double = weightLb * (1 + 2.0 / 30)
@@ -69,8 +70,8 @@ public struct FailureVelocity: Sendable, Equatable {
     /// A set "ended at failure" if you said so, a spotter had to help, or bar speed fell by at
     /// least `failureLossPercent` over 3+ reps.
     public static func isGrinder(_ s: SetRecord) -> Bool {
-        guard !s.isManualEntry, s.reps >= 1, s.cleanMCVs.last != nil else { return false }
-        if s.lastRepWasMax || s.spottedReps > 0 { return true }
+        guard s.hasCompleteSpeeds else { return false }
+        if s.lastRepWasMax || s.endedWithAssistance { return true }
         guard s.reps >= 3, let loss = s.velocityLossPercent ?? s.cleanMCVs.max().flatMap({ best in
             s.cleanMCVs.last.map { VelocityLoss.percent(best: best, current: $0) } }) else { return false }
         return loss >= failureLossPercent
@@ -207,7 +208,7 @@ public struct StrengthEstimator: Sendable {
                                  repsInReserve: 0), false)
         }
 
-        guard !s.isManualEntry, let rir = RepsInReserve.estimate(cleanMCVs: s.cleanMCVs, failureVelocity: failure.velocity) else {
+        guard s.hasCompleteSpeeds, let rir = RepsInReserve.estimate(cleanMCVs: s.cleanMCVs, failureVelocity: failure.velocity) else {
             // No speed: assume failure. Likely low, so the range leans up (up to 3 reps left).
             let e = OneRepMax.epley(weightLb: w, totalReps: reps)
             let hi = OneRepMax.epley(weightLb: w, totalReps: reps + 3)
@@ -215,7 +216,7 @@ public struct StrengthEstimator: Sendable {
                                  assumesFailure: true, relativeError: 0.12), false)
         }
 
-        if rir.isCapped && s.spottedReps == 0 {
+        if rir.isCapped && !s.endedWithAssistance {
             // Speed says far from failure: all we know is the max is at least weight × reps.
             let floor = OneRepMax.epley(weightLb: w, totalReps: reps)
             return (E1RMEstimate(value: floor, low: floor, high: OneRepMax.epley(weightLb: w, totalReps: reps + rir.reps),
@@ -224,7 +225,7 @@ public struct StrengthEstimator: Sendable {
         }
 
         // Spotter-assisted reps mean the set really did end at failure.
-        let r = s.spottedReps > 0 ? 0 : rir.reps
+        let r = s.endedWithAssistance ? 0 : rir.reps
         let total = reps + r
         let e = OneRepMax.epley(weightLb: w, totalReps: total)
         var err = 0.05 + 0.02 * r
@@ -267,7 +268,7 @@ public struct StrengthEstimator: Sendable {
     /// Whether these velocity sets span enough load for a profile: the heaviest at least 25%
     /// heavier than the lightest.
     public static func hasLoadSpread(_ sets: [SetRecord]) -> Bool {
-        let loads = sets.filter { !$0.isManualEntry && $0.bestMCV != nil }.map(\.weightLb)
+        let loads = sets.filter { $0.reps > 0 && !$0.isManualEntry && $0.bestMCV != nil }.map(\.weightLb)
         guard let lo = loads.min(), let hi = loads.max(), lo > 0 else { return false }
         return hi >= lo * minLoadSpreadRatio
     }
@@ -278,7 +279,7 @@ public struct StrengthEstimator: Sendable {
     /// two-point evidence: loads ≥ 25% of 1RM apart, the heaviest ≥ 75% of 1RM.
     public func profileEstimate(_ sets: [SetRecord], reference: Double? = nil) -> (estimate: E1RMEstimate, profile: LoadVelocityProfile)? {
         guard exercise.hasPublishedMVT else { return nil }
-        let velocitySets = sets.filter { !$0.isManualEntry && $0.bestMCV != nil && $0.exercise == exercise }
+        let velocitySets = sets.filter { $0.reps > 0 && !$0.isManualEntry && $0.bestMCV != nil && $0.exercise == exercise }
         guard Self.hasLoadSpread(velocitySets), let p = LoadVelocityProfile.fit(sets: velocitySets) else { return nil }
         let e = p.estimatedOneRepMax(mvt: mvt)
         let lo = p.weightRange.lowerBound, hi = p.weightRange.upperBound
@@ -314,7 +315,7 @@ public struct StrengthEstimator: Sendable {
     // MARK: Entry points
 
     private func history(_ sets: [SetRecord], upTo end: Date) -> [SetRecord] {
-        sets.filter { $0.exercise == exercise && $0.date <= end }
+        sets.filter { $0.exercise == exercise && $0.reps > 0 && $0.date <= end }
     }
 
     private func profileWindow(_ sets: [SetRecord], endingAt end: Date) -> [SetRecord] {
@@ -327,10 +328,14 @@ public struct StrengthEstimator: Sendable {
     public func estimate(for s: SetRecord, history all: [SetRecord]) -> E1RMEstimate? {
         let past = history(all, upTo: s.date)
         let failure = FailureVelocity.learn(from: past, fallback: mvt)
-        guard let reps = repsEstimate(for: s, failure: failure) else { return nil }
-        let repsPart = reps.rirCapped ? nil : reps.estimate
         var window = profileWindow(past, endingAt: s.date)
         if !window.contains(where: { $0.id == s.id }) { window.append(s) }
+        return estimate(for: s, failure: failure, window: window)
+    }
+
+    func estimate(for s: SetRecord, failure: FailureVelocity, window: [SetRecord]) -> E1RMEstimate? {
+        guard let reps = repsEstimate(for: s, failure: failure) else { return nil }
+        let repsPart = reps.rirCapped ? nil : reps.estimate
         let profile = profileEstimate(window, reference: repsPart?.value)?.estimate
         if let blended = Self.blend([repsPart, profile].compactMap { $0 }) { return blended }
         // Light set and no usable profile: weight × reps is all there is, as a lower bound.

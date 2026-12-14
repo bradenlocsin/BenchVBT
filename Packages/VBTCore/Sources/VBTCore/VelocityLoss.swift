@@ -27,7 +27,8 @@ public struct RepFeedback: Sendable, Equatable {
 public struct SetVelocityTracker: Sendable {
     public var thresholdPercent: Double
     public private(set) var mcvs: [Double] = []
-    public private(set) var hasCrossedThreshold = false
+    public private(set) var firstCrossing: Int?
+    public var hasCrossedThreshold: Bool { firstCrossing != nil }
 
     public init(thresholdPercent: Double) {
         self.thresholdPercent = thresholdPercent
@@ -54,10 +55,13 @@ public struct SetVelocityTracker: Sendable {
         var rack = false
         if mcvs.count >= 2 {
             let pair = (mcvs[mcvs.count - 1] + mcvs[mcvs.count - 2]) / 2
-            rack = drop >= thresholdPercent && VelocityLoss.percent(best: best, current: pair) >= thresholdPercent
+            // Treat exact boundaries as hits. Decimal inputs such as 0.50 → 0.40
+            // can otherwise land a few floating-point steps below 20%.
+            let minimum = thresholdPercent - 1e-10
+            rack = drop >= minimum && VelocityLoss.percent(best: best, current: pair) >= minimum
         }
         let first = rack && !hasCrossedThreshold
-        if rack { hasCrossedThreshold = true }
+        if first { firstCrossing = mcvs.count }
         return RepFeedback(repCount: mcvs.count, mcv: mcv, bestMCV: best,
                            dropPercent: drop, rackIt: rack, firstRackIt: first)
     }

@@ -6,7 +6,6 @@ import contextlib
 import io
 import math
 import os
-import statistics
 import sys
 import tempfile
 import unittest
@@ -73,7 +72,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(all(r.fps == 240 and r.travel_cm == 40 for r in reps))
 
     def test_uncertainty(self):
-        # ±1 frame at each end = 2/240 s on 0.4 s (5.21%) + 0.5 cm on 40 cm (1.25%) → 6.46% of 1.0 m/s
+        # ±1 frame at each end adds 2/240 s on 0.4 s (2.08%), plus 0.5 cm on 40 cm (1.25%).
         rep = cal.parse_calibration(lines(CALIBRATION))[0]
         self.assertAlmostEqual(rep.mcv_uncertainty(), (2 / 240) / 0.4 + 0.5 / 40, places=9)
 
@@ -85,6 +84,12 @@ class ReferenceTests(unittest.TestCase):
             cal.parse_calibration(lines(header + "1,1,,100,190,40\n"))
         with self.assertRaisesRegex(ValueError, "missing columns: travel_cm"):
             cal.parse_calibration(lines("set,rep,fps,start_frame,end_frame\n1,1,240,0,10\n"))
+
+    def test_rejects_invalid_rep_mappings(self):
+        header = "set,rep,fps,start_frame,end_frame,travel_cm,app_rep\n"
+        for value in ("0", "-1", "2.5", "maybe"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "app_rep must be blank"):
+                cal.parse_calibration(lines(header + f"1,1,240,0,96,40,{value}\n"))
 
 
 class ExportTests(unittest.TestCase):
@@ -115,24 +120,36 @@ class MatchTests(unittest.TestCase):
         self.app = cal.parse_export(lines(EXPORT), "2026-01-02")
 
     def test_matches_by_set_and_rep(self):
-        pairs, warnings = cal.match(self.video, self.app)
+        (matched,), warnings = cal.match(self.video, self.app)
+        pairs = matched.pairs
         self.assertEqual(warnings, [])
         self.assertEqual([p.app for p in pairs], APP_SET_1)
         self.assertEqual([round(p.error, 9) for p in pairs], [0.05, 0.02, -0.02, 0.03])
 
-    def test_app_rep_override_and_warnings(self):
+    def test_middle_miss_preserves_later_pairs(self):
         header = "set,rep,fps,start_frame,end_frame,travel_cm,app_rep\n"
-        video = cal.parse_calibration(lines(header + "2,1,240,0,96,40,\n2,2,240,0,96,40,3\n"
-                                             "2,3,240,0,96,40,\n3,1,240,0,96,40,\n"))
-        pairs, warnings = cal.match(video, self.app)
-        self.assertEqual([(p.rep, p.app_rep, p.app) for p in pairs], [(1, 1, 0.70), (2, 3, 0.63), (3, 3, 0.63)])
+        video = cal.parse_calibration(lines(header + "2,1,240,0,96,40,\n2,2,240,0,96,40,missed\n"
+                                             "2,3,240,0,96,40,2\n2,4,240,0,96,40,3\n3,1,240,0,96,40,\n"))
+        (matched,), warnings = cal.match(video, self.app)
+        self.assertEqual([(p.rep, p.app_rep, p.app) for p in matched.pairs],
+                         [(1, 1, 0.70), (3, 2, 0.65), (4, 3, 0.63)])
+        self.assertEqual(len(matched.video_reps), 4)
         self.assertTrue(any("no set 3" in w for w in warnings))
-        rep_count = [w for w in warnings if "you filmed" in w]
-        self.assertEqual(rep_count, [])  # 3 filmed, 3 counted
 
-        video = cal.parse_calibration(lines(header + "2,4,240,0,96,40,\n"))
-        _, warnings = cal.match(video, self.app)
-        self.assertTrue(any("only 3 reps" in w for w in warnings))
+    def test_rejects_ambiguous_or_invalid_alignment(self):
+        header = "set,rep,fps,start_frame,end_frame,travel_cm,app_rep\n"
+        for mappings, expected in (
+            ([(1, ""), (2, "")], "confirm the mapping"),
+            ([(1, ""), (2, "3"), (3, "")], "duplicate or out-of-order watch rep 3"),
+            ([(1, "2"), (2, "1"), (3, "3")], "duplicate or out-of-order watch rep 1"),
+            ([(1, ""), (1, "2"), (3, "")], "duplicate video rep number"),
+            ([(1, ""), (2, ""), (3, "4")], "watch rep 4 is outside"),
+        ):
+            with self.subTest(mappings=mappings), self.assertRaisesRegex(ValueError, expected):
+                video = cal.parse_calibration(lines(header + "".join(
+                    f"2,{rep},240,0,96,40,{mapping}\n" for rep, mapping in mappings
+                )))
+                cal.match(video, self.app)
 
 
 class AgreementTests(unittest.TestCase):
@@ -152,7 +169,12 @@ class AgreementTests(unittest.TestCase):
         # % errors: +5, +2.5, −3.333…, +7.5
         self.assertAlmostEqual(a.mean_pct_error, (5 + 2.5 - 10 / 3 + 7.5) / 4, places=9)
         self.assertAlmostEqual(a.mape, (5 + 2.5 + 10 / 3 + 7.5) / 4, places=9)
-        self.assertAlmostEqual(a.r, statistics.correlation(APP_SET_1, REFERENCE), places=12)
+        self.assertAlmostEqual(a.r, 0.9952718411247496, places=12)
+
+    def test_correlation_is_undefined_for_constant_speeds(self):
+        for app, ref in (([0.8] * 4, REFERENCE), (APP_SET_1, [0.8] * 4)):
+            with self.subTest(app=app, ref=ref):
+                self.assertTrue(math.isnan(cal.agreement(self.pairs(app, ref)).r))
 
     def test_constant_offset_has_no_scatter_or_proportional_bias(self):
         a = cal.agreement(self.pairs([r + 0.08 for r in REFERENCE], REFERENCE))
@@ -174,10 +196,38 @@ class AgreementTests(unittest.TestCase):
 
     def test_velocity_loss_matches_app_definition(self):
         # Fastest to last: video (1.0 − 0.4) / 1.0 = 60%; app (1.05 − 0.43) / 1.05 ≈ 59.05%
-        (s, ref, app), = cal.velocity_loss_by_set(self.pairs(APP_SET_1, REFERENCE))
-        self.assertEqual(s, 1)
-        self.assertAlmostEqual(ref, 60.0, places=9)
-        self.assertAlmostEqual(app, 100 * 0.62 / 1.05, places=9)
+        self.assertAlmostEqual(cal.velocity_loss(REFERENCE), 60.0, places=9)
+        self.assertAlmostEqual(cal.velocity_loss(APP_SET_1), 100 * 0.62 / 1.05, places=9)
+
+
+class TargetReplayTests(unittest.TestCase):
+    def test_both_conditions_and_running_best(self):
+        self.assertIsNone(cal.first_target_rep([1.0, 0.7], 20))  # average still fast
+        self.assertIsNone(cal.first_target_rep([1.0, 0.7, 0.82], 20))  # last rep recovered
+        self.assertEqual(cal.first_target_rep([1.0, 0.75, 0.7, 2.0], 20), 3)
+        self.assertIsNone(cal.first_target_rep([1.0, 0.75, 0.7, 2.0], 35))
+
+    def test_compares_crossings_by_the_matching_video_rep(self):
+        video = cal.parse_calibration(lines("""\
+set,rep,fps,start_frame,end_frame,travel_cm,app_rep
+1,1,240,0,96,40,
+1,2,240,0,107,40,missed
+1,3,240,0,148,40,2
+1,4,240,0,148,40,3
+"""))
+        app = cal.AppSet(1, "2026-01-02", 135, 3, [1.0, 0.75, 0.65], "bench")
+        (matched,), _ = cal.match(video, [app])
+        self.assertIn("video rep 3, watch rep 3 (video rep 4) — 1 rep late", cal._target_result(matched, 20))
+
+    def test_reports_crossing_on_extra_watch_rep(self):
+        video = cal.parse_calibration(lines("""\
+set,rep,fps,start_frame,end_frame,travel_cm,app_rep
+1,1,240,0,96,40,
+1,2,240,0,137,40,2
+"""))
+        app = cal.AppSet(1, "2026-01-02", 135, 3, [1.0, 0.7, 0.7], "bench")
+        (matched,), _ = cal.match(video, [app])
+        self.assertIn("video no crossing, watch rep 3 — watch crossed on an extra rep", cal._target_result(matched, 20))
 
 
 class CommandLineTests(unittest.TestCase):
@@ -190,11 +240,15 @@ class CommandLineTests(unittest.TestCase):
                 f.write(EXPORT)
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                code = cal.main(["compare", calib, export, "--date", "2026-01-02", "--out", out])
+                code = cal.main(["compare", calib, export, "--date", "2026-01-02",
+                                 "--threshold", "20", "--out", out])
             self.assertEqual(code, 0)
             text = buf.getvalue()
             self.assertIn("Bias (mean error)        +0.020 m/s", text)
             self.assertIn("Mean absolute error      0.030 m/s", text)
+            self.assertIn("4 filmed, 4 watch, 4 matched, 0 missed, 0 extra", text)
+            self.assertIn("video rep 3, watch rep 3 — same rep", text)
+            self.assertIn("End-of-set velocity loss (fastest rep to last)", text)
             with open(out) as f:
                 self.assertEqual(len(f.read().strip().splitlines()), 5)  # header + 4 reps
 
