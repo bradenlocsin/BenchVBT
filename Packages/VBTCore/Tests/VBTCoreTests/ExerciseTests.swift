@@ -52,6 +52,43 @@ struct ExerciseTests {
         #expect(asBench.allSatisfy { abs($0.meanConcentricVelocity - 0.5) < 0.1 })
     }
 
+    @Test func machinePushdownsCountOnlyReturnedPresses() throws {
+        let lift = Exercise.tricepsPushdown
+        var pieces: [TraceBuilder.Piece] = [.hold(1)]
+        for _ in 0..<4 { pieces += Self.liftFirstRep(rom: -0.30, up: 0.6, down: 1) }
+        pieces += [.move(displacement: -0.30, duration: 0.6), .hold(1)]
+        let result = run(lift, pieces)
+        #expect(result.live.count == 4)
+        #expect(result.all.count == 4)
+        #expect(lift.isBeta && !lift.hasVelocityTargetBuzz && !lift.hasPublishedMVT)
+        #expect(Exercise.pickerCases.contains(lift))
+        let record = SetRecord(date: .now, weightLb: 50, reps: 4, repMCVs: [0.6, 0.55, 0.5, 0.45], exercise: lift)
+        let data = try #require(SyncProtocol.encode(record))
+        #expect(SyncProtocol.decode(SetRecord.self, from: data)?.exercise == lift)
+        let estimate = try #require(StrengthEstimator(exercise: lift).estimate(for: record, history: []))
+        #expect(estimate.sources == [.reps])
+    }
+
+    @Test func firstPressAfterRotatingIntoPosition() throws {
+        // Reaching for the handles and pressing without a clean segment boundary.
+        let pieces: [TraceBuilder.Piece] = [.hold(1), .move(displacement: 0.8, duration: 1), .hold(0.8)]
+        let pair = Self.liftFirstRep(rom: 0.45, up: 1, down: 0.8, top: 0, bottom: 0)
+        var samples = TraceBuilder().build(pieces + pair + pair + [.hold(1)])
+        for i in samples.indices {
+            samples[i].gravity = samples[i].t < 1.8 ? Vec3(1, 0, 0) : Vec3(0, 0, -1)
+            // Small acceleration offset during the first press merges it with setup
+            // when drift correction spans the entire segment.
+            if samples[i].t > 2.8, samples[i].t < 4.6 { samples[i].a -= 0.25 }
+        }
+        let detector = RepDetector(config: Exercise.overheadPress.detectorConfig)
+        let live = detector.process(samples)
+        detector.flush()
+        try #require(detector.reps.count == 2)
+        #expect(live.count == 2)
+        #expect(detector.reps[0].bottomTime > 2.5)
+        #expect(detector.reps[0].topTime < 4)
+    }
+
     @Test func rowCountsShortFastPulls() {
         let rom = 0.35
         let pulls = [0.45, 0.5, 0.55, 0.65, 0.8]

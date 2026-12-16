@@ -70,6 +70,20 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertTrue(ui.buttons["next.weight"].label.contains("227.5"))
     }
 
+    func testReportFromSetRequiresNotes() {
+        let ui = app("-openSet", "latest", "-scrollBottom")
+        tap(ui.buttons["detail.report"])
+        let draft = ui.buttons["report.draft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertFalse(draft.isEnabled)
+        let notes = ui.descendants(matching: .any)["report.notes"].firstMatch
+        tap(notes)
+        notes.typeText("The lock screen stayed on the previous set.")
+        XCTAssertTrue(draft.isEnabled)
+        tap(ui.buttons["Close"])
+        XCTAssertTrue(ui.buttons["detail.fix"].waitForExistence(timeout: 6))
+    }
+
     func testCorrectMissedRepAndShare() {
         let ui = app("-openSet", "latest")
         tap(ui.buttons["detail.fix"])

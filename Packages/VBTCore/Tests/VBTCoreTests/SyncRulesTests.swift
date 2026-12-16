@@ -184,6 +184,24 @@ struct SyncRulesTests {
 
     // MARK: Live state / start requests
 
+    @Test func repeatedIdleMessagesKeepOriginalRestDeadline() throws {
+        let id = UUID()
+        let running = LiveSetState(phase: .running, weightLb: 135, setID: id)
+        let idle = LiveSetState(phase: .idle, weightLb: 135, repCount: 5,
+                                sentAt: t0.addingTimeInterval(600), setID: id, restStartedAt: t0)
+        let data = try #require(SyncProtocol.encode(idle))
+        let received = try #require(SyncProtocol.decode(LiveSetState.self, from: data))
+        let snapshot = try #require(LiveStateFilter.finished(running, idle: received))
+        #expect(!snapshot.restExpired(at: t0.addingTimeInterval(599)))
+        #expect(snapshot.restExpired(at: t0.addingTimeInterval(600)))
+        #expect(snapshot.workoutEndedAt == nil)
+        var next = snapshot
+        next.phase = .running
+        #expect(!next.restExpired(at: t0.addingTimeInterval(700)))
+        let legacy = LiveSetState(phase: .idle, weightLb: 135)
+        #expect(!legacy.restExpired())
+    }
+
     @Test func liveStateFilter() {
         let running = LiveSetState(phase: .running, weightLb: 225, sentAt: t0)
         let idle = LiveSetState(phase: .idle, weightLb: 225, sentAt: t0)

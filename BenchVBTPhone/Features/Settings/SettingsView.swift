@@ -149,7 +149,7 @@ struct SettingsView: View {
         } header: {
             Text("Lock Screen (beta)")
         } footer: {
-            Text("See live reps, end a set or time your rest. Tap × to dismiss the card. Your watch keeps the workout running until you tap End Workout there.")
+            Text("See live reps, end a set or time your rest. The card closes after 10 minutes of rest. Tap × to dismiss it sooner. Your watch keeps the workout running until you tap End Workout there.")
         }
     }
 

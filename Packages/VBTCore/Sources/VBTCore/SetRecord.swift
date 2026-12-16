@@ -130,6 +130,8 @@ public enum SyncProtocol {
     /// [SetRecord] JSON — upsert by id.
     public static let setsKey = "sets"
     public static let historyResendKey = "historyResend"
+    /// Explicit phone request for the buffered set. Never queued for a later set.
+    public static let keepTraceKey = "keepTraceForSet"
     public static let traceKey = "repvelTrace"
     public static let deleteTraceKey = "deleteTrace"
     public static let endSetIDKey = "endSetID"

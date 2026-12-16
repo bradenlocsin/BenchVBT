@@ -14,6 +14,7 @@ struct SetDetailView: View {
     @Environment(PhoneSync.self) private var sync
     @State private var fixing = false
     @State private var sharing = false
+    @State private var reporting = false
     @State private var errorText: String?
     @State private var records: [PersonalBest] = []
     @State private var handledLaunch = false
@@ -56,6 +57,11 @@ struct SetDetailView: View {
                 if set.exercise.pickerLift.oneArmVariant != nil { armsCard }
                 if !m.allMCVs.isEmpty { repTable(m) }
                 if sync.traceIDs.contains(set.uuid) { TraceLink(id: set.uuid) }
+                Button("Report a problem", systemImage: "bubble.left.and.exclamationmark.bubble.right") {
+                    reporting = true
+                }
+                .accessibilityIdentifier("detail.report")
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, Theme.screenPadding)
             .padding(.bottom, 32)
@@ -71,6 +77,7 @@ struct SetDetailView: View {
             }
         }
         .sheet(isPresented: $fixing) { FixSetSheet(set: set) }
+        .sheet(isPresented: $reporting) { SetIssueSheet(set: snapshot) }
         .sheet(isPresented: $sharing) {
             ShareSetSheet(record: snapshot, records: records, sample: DemoData.isRequested)
         }

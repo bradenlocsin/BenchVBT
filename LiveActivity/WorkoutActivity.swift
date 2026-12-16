@@ -33,6 +33,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
 
         // Resting
         var restSince: Date?
+        var restUntil: Date?
         var lastSetReps: Int?
         var lastSetBestMCV: Double?
         var lastSetDropPercent: Double?

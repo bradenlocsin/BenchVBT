@@ -103,6 +103,10 @@ public struct RepDetectorConfig: Sendable, Codable, Equatable {
     /// Reject "reps" during which the wrist rotates more than this (setup, re-rack).
     /// Real bench reps rotate the wrist ~20°; walking/lying down/re-racking 60–90°.
     public var maxWristRotationDegrees: Double = 40
+    /// Reject post-set movement with a very different wrist pose from the first lockout.
+    public var maxLockoutChangeDegrees: Double?
+    /// Retry a missed first press from a quiet start after moving into position.
+    public var retryAfterSetup: Bool?
     public var maxConcentricDuration: Double = 8
     /// A paused rep's eccentric (from the previous segment) is linked if within this window.
     public var maxPauseDuration: Double = 5
@@ -173,6 +177,7 @@ public final class RepDetector {
     private var vGate = 0.0
     private var lastT: Double?
     private var quietSince: Double?
+    private var firstLockout: Vec3?
     private var nextShapeCheck = -Double.infinity
     /// Eccentric that ended a segment with no concentric (paused at the chest).
     private var pendingEccentric: (start: Double, end: Double, displacement: Double)?
@@ -371,7 +376,7 @@ public final class RepDetector {
     /// Keeps the split only if that piece holds a rep; otherwise the samples stay for the next
     /// attempt and `k` is remembered as a possible later start.
     private func trySplit(at k: Int) -> [RepResult] {
-        let saved = (reps, events, pendingEccentric, pendingConcentric)
+        let saved = (reps, events, pendingEccentric, pendingConcentric, firstLockout)
         let splitTime = segment[k].t
         // A split can land just short of a held lockout. Extend the piece into the hold (while
         // the bar stays at rest after the split) so the lockout is inside it; reps that start
@@ -400,9 +405,13 @@ public final class RepDetector {
         // Earlier pieces before a failed split held no rep, so starting there loses nothing.
         // Keep the start that finds the most reps (the earliest on a tie).
         var best: (start: Int, count: Int)?
-        for start in [0] + failedSplits.suffix(3) {
+        var starts = [0] + failedSplits.suffix(3)
+        if config.retryAfterSetup == true, reps.isEmpty, let start = firstPressStart(before: k) {
+            starts.append(start)
+        }
+        for start in starts {
             let n = emit(analyze(from: start)).count
-            (reps, events, pendingEccentric, pendingConcentric) = saved
+            (reps, events, pendingEccentric, pendingConcentric, firstLockout) = saved
             if n > (best?.count ?? 0) { best = (start, n) }
         }
         guard let best else {
@@ -424,6 +433,28 @@ public final class RepDetector {
         split.previous = nil
         vGate = split.v
         return out
+    }
+
+    /// Setup can merge with the first press, so the combined phase fails the rotation
+    /// check. Retry only after a real change in pose followed by a quiet stretch and
+    /// upward acceleration. The retry still needs a complete press and return.
+    private func firstPressStart(before k: Int) -> Int? {
+        guard let pose = segment[k].gravity,
+              let setup = segment[..<k].lastIndex(where: {
+                  ($0.gravity?.angle(to: pose) ?? 0) > config.maxWristRotationDegrees
+              }), segment[k].t - segment[setup].t > config.minStillDuration else { return nil }
+        let filtered = BiquadLowPass.filtfilt(segment[setup...k].map(\.a),
+                                             cutoffHz: config.lowPassCutoffHz, sampleRateHz: config.nominalSampleRate)
+        var quietStart = setup
+        var start: Int?
+        for (offset, a) in filtered.enumerated() where abs(a) >= config.stillAccelThreshold {
+            let i = setup + offset
+            if a > 0, segment[i].t - segment[quietStart].t >= config.minStillDuration {
+                start = quietStart + (i - quietStart) / 2
+            }
+            quietStart = i + 1
+        }
+        return start
     }
 
     private func closeSegment() -> [RepResult] {
@@ -450,6 +481,10 @@ public final class RepDetector {
             if config.requireEccentric {
                 guard let d = eccDisp, d > 0,
                       config.eccentricRatioRange.contains(d / cand.displacement) else { continue }
+            }
+            if let limit = config.maxLockoutChangeDegrees, let pose = cand.lockoutGravity {
+                if let firstLockout, pose.angle(to: firstLockout) > limit { continue }
+                if firstLockout == nil { firstLockout = pose }
             }
             let rep = RepResult(
                 index: reps.count + 1,
@@ -515,6 +550,7 @@ public enum SegmentAnalyzer {
         public var mcv: Double
         public var peak: Double
         public var displacement: Double
+        var lockoutGravity: Vec3?
     }
 
     public struct Analysis: Sendable {
@@ -561,7 +597,13 @@ public enum SegmentAnalyzer {
             // boundaries land where the bar actually starts/stops moving.
             var vc = Integrate.cumulative(a[p.start...p.end], t[p.start...p.end])
             Integrate.detrendToZeroEnds(&vc, t[p.start...p.end])
-            let (lo, hi) = trimNearZero(vc, fraction: config.boundaryVelocityFraction, floor: config.boundaryVelocityFloor)
+            // On very slow presses a fixed 1 cm/s trim consumes a large share of the
+            // motion. The second zero-velocity reset then subtracts it across the whole
+            // rep. Cap the trim at 5% of peak on these long low-speed phases.
+            let floor = t[p.end] - t[p.start] > 3
+                ? min(config.boundaryVelocityFloor, (vc.max() ?? 0) * 0.05)
+                : config.boundaryVelocityFloor
+            let (lo, hi) = trimNearZero(vc, fraction: config.boundaryVelocityFraction, floor: floor)
             let bottom = p.start + lo
             var top = p.start + hi
             // Lockout = where the final deceleration ends: acceleration goes quiet while the
@@ -639,7 +681,8 @@ public enum SegmentAnalyzer {
                 topTime: t[top],
                 mcv: disp / dur,
                 peak: vc.max() ?? 0,
-                displacement: disp
+                displacement: disp,
+                lockoutGravity: samples[top].gravity
             )
             if config.concentricFirst, eccDisp == nil, i == phases.count - 1 {
                 trailingConcentric = cand

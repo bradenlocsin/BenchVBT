@@ -42,6 +42,16 @@ private enum Legacy {
 }
 
 final class PersistenceTests: XCTestCase {
+    func testSupportDraftUsesOnlyBuildAndWrittenFeedback() throws {
+        let note = "Lock screen + timer & counts?\nWatch #2"
+        let url = try XCTUnwrap(SupportDraft.url(notes: note, build: "42"))
+        let email = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(email.scheme, "mailto")
+        XCTAssertEqual(email.path, "support@repvel.app")
+        XCTAssertEqual(email.queryItems, [URLQueryItem(name: "subject", value: "Repvel feedback (build 42)"),
+                                          URLQueryItem(name: "body", value: note)])
+    }
+
     @MainActor
     func testUpgradeAndCorrectionSurviveReopen() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

@@ -52,6 +52,7 @@ final class WatchSync: NSObject {
             }
         }
         if notify { TraceDeletion.send(id) }
+        TraceDeletion.remember(id)
         TraceStore.remove(id)
     }
 
@@ -101,10 +102,30 @@ final class WatchSync: NSObject {
     func sendLive(_ state: LiveSetState) {
         let s = WCSession.default
         guard WCSession.isSupported(), s.activationState == .activated,
-              let data = SyncProtocol.encode(state) else { return }
+              let data = SyncProtocol.encode(state) else {
+            SetSession.shared.noteMirror(state, "session unavailable")
+            return
+        }
         let payload = [SyncProtocol.liveKey: data]
         updateContext(payload)
-        if s.isReachable { s.sendMessage(payload, replyHandler: nil, errorHandler: nil) }
+        guard s.isReachable else {
+            SetSession.shared.noteMirror(state, "phone unreachable")
+            return
+        }
+        // Keep the request open until the phone finishes updating ActivityKit. Older
+        // companions only implement the one-way callback. Keep that path on failure.
+        s.sendMessage(payload, replyHandler: { response in
+            let count = response["activityReps"] as? Int
+            Task { @MainActor in
+                SetSession.shared.noteMirror(state, count.map { "phone ack, activity rep \($0)" } ?? "phone ack, no matching activity")
+            }
+        }, errorHandler: { _ in
+            Task { @MainActor in SetSession.shared.noteMirror(state, "no reply") }
+            let session = WCSession.default
+            guard session.activationState == .activated, session.isReachable,
+                  session.applicationContext[SyncProtocol.liveKey] as? Data == data else { return }
+            session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        })
     }
 
     /// Resolves once WCSession has activated (or after `timeout`), so a launch from the
@@ -154,8 +175,16 @@ final class WatchSync: NSObject {
             UserDefaults.standard.set(true, forKey: initialSyncKey)
         }
         apply(WCSession.default.receivedApplicationContext)
+        refreshLiveIfNeeded()
         // A threshold changed here while the session was down.
         if ThresholdSettings.updatedAt != nil { updateContext(ThresholdSettings.currentPayload) }
+    }
+
+    fileprivate func refreshLiveIfNeeded() {
+        let state = SetSession.shared.liveState
+        if state.isActive || state.restStartedAt != nil || state.workoutEndedAt != nil {
+            sendLive(state)
+        }
     }
 
     fileprivate func apply(_ info: [String: Any]) {
@@ -236,6 +265,11 @@ extension WatchSync: WCSessionDelegate {
         Task { @MainActor in self.activated() }
     }
 
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        guard session.isReachable else { return }
+        Task { @MainActor in self.refreshLiveIfNeeded() }
+    }
+
     nonisolated func sessionCompanionAppInstalledDidChange(_ session: WCSession) {
         Task { @MainActor in
             if TransferQueue.canTransfer { self.activated() }
@@ -257,12 +291,25 @@ extension WatchSync: WCSessionDelegate {
         Task { @MainActor in self.apply(info) }
     }
 
-    /// Same as above, for messages the phone wants acknowledged (end set).
+    /// Commands requiring acknowledgement, including explicit requests for one trace.
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
         nonisolated(unsafe) let info = message
         nonisolated(unsafe) let reply = replyHandler
         Task { @MainActor in
+            if let raw = info[SyncProtocol.keepTraceKey] as? String {
+                let session = SetSession.shared
+                guard let id = UUID(uuidString: raw), !TraceDeletion.contains(id),
+                      !TombstoneStore.current.contains(id) else { reply([:]); return }
+                if TraceStore.load(id) != nil {
+                    self.sendTrace(id)
+                } else {
+                    guard session.phase == .idle, let set = session.lastSaved, set.uuid == id,
+                          (try? session.keepTrace(for: set)) != nil else { reply([:]); return }
+                }
+                reply([SyncProtocol.keepTraceKey: raw])
+                return
+            }
             self.apply(info)
             reply([:])
         }

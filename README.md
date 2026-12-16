@@ -23,7 +23,7 @@ Repvel estimates speed from wrist motion on Apple Watch. A short tap marks a cou
 | Overhead press | Beta | Three recordings, including a held lockout |
 | Lat pulldown | Beta | Two recordings |
 | Curl and one-arm curl | Beta | Three curl recordings, plus synthetic gyro tests |
-| Squat, deadlift, row, T-bar row | Beta | Synthetic motion coverage. Squat cue still needs dedicated field checks |
+| Squat, deadlift, row, T-bar row, triceps pushdown | Beta | Synthetic motion coverage. Squat cue still needs dedicated field checks |
 
 The 13 recordings are regression cases. Independent speed accuracy and perceived haptic timing still require comparisons with a reference. Detection uses device motion at a nominal 200 Hz, with a 100 Hz fallback. The 800 Hz accelerometer is optional for full watch debug dumps.
 
@@ -105,7 +105,7 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 4. **End Set** reconciles queued and end-only detections. A zero count offers review. An interrupted save offers **Retry Save**. The original measured speeds, peaks, durations, target event, haptic request, sensor sources and timing remain attached to the set.
 5. Use **Fix last set** on the watch or **Fix set** in History. Reclassify detections as completed, spotted, failed or extra. Add missing repetitions without inventing speeds. Only unassisted completions count toward volume and records. An unknown missing position hides first speed and final loss. Older sets with a saved threshold can show an estimated crossing.
 6. Use **End Workout** on the watch when done. The Lock Screen × dismisses just the card.
-7. For troubleshooting, turn on **Buffer last set** on the watch before lifting. Tap **Keep trace on iPhone** before the next set. In Settings on iPhone, add notes, share one JSON file or delete the trace. Up to five kept traces expire after seven days. **Record debug dump** is independent and keeps up to ten folders for the Mac pull script.
+7. For troubleshooting, turn on **Buffer last set** on the watch before lifting. Before the next set, tap **Keep trace on iPhone** on the watch or open the saved set on iPhone and choose **Report a problem → Keep trace from Watch**. In Settings on iPhone, add notes, share one JSON file or delete the trace. Up to five kept traces expire after seven days. **Record debug dump** is independent and keeps up to ten folders for the Mac pull script.
 
 ## How detection works
 
@@ -215,6 +215,7 @@ The weight is remembered separately for each lift.
 | Deadlift | Beta | Pull first, then lower; standing up without the bar is ignored |
 | Lat pulldown | Beta | The signal is flipped so the pull *down* is the working phase |
 | Row and T-bar row | Beta | Vertical pulling motion |
+| Triceps pushdown | Beta | Vertical machine handles. Counts after the return. Reps-based strength estimate, no speed target. |
 | Curl and one-arm curl | Beta | **Gyroscope**: elbow angle × 0.32 m limb length. Wear the watch on a curling arm |
 
 For more regression cases, record a few sets with **Record debug dump** on and
@@ -223,7 +224,7 @@ The replay tool reads the lift from the dump’s `meta.json`. Use `EXERCISE=squa
 
 For a single kept trace, run `swift run --package-path Packages/VBTCore vbt-replay /path/to/Repvel-trace.json`. It replays each sensor segment and compares the detection count with the stored record. The [verification guide](Docs/repvel-1.7.md) covers the new CSV fields and timing checks.
 
-Lifts that start with the press (OHP, deadlift, pulldown) count each rep after the lowering, so
+Lifts that start with the working phase (OHP, deadlift, pulldown, pushdown) count each rep after the return, so
 the buzz comes a moment later than on bench. Continuous reps with no pause at all may only be
 counted when you tap End Set.
 

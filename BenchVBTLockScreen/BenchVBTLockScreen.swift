@@ -38,7 +38,7 @@ struct WorkoutLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if s.phase == .resting, let since = s.restSince {
-                        RestTimer(since: since).font(.title2.weight(.bold).monospacedDigit())
+                        RestTimer(since: since, until: s.restUntil).font(.title2.weight(.bold).monospacedDigit())
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text("\(s.repCount)").font(.title.weight(.bold)).contentTransition(.numericText())
@@ -53,7 +53,7 @@ struct WorkoutLiveActivity: Widget {
                 Image(systemName: s.phase == .resting ? "timer" : "dumbbell.fill").foregroundStyle(Palette.accent)
             } compactTrailing: {
                 if s.phase == .resting, let since = s.restSince {
-                    RestTimer(since: since).frame(maxWidth: 44).monospacedDigit()
+                    RestTimer(since: since, until: s.restUntil).frame(maxWidth: 44).monospacedDigit()
                 } else {
                     Text("\(s.repCount)").monospacedDigit().contentTransition(.numericText())
                 }
@@ -117,7 +117,7 @@ private struct LockScreenView: View {
             if let since = state.restSince {
                 HStack(spacing: 4) {
                     Text("REST")
-                    RestTimer(since: since).foregroundStyle(.white).frame(maxWidth: 52, alignment: .trailing)
+                    RestTimer(since: since, until: state.restUntil).foregroundStyle(.white).frame(maxWidth: 52, alignment: .trailing)
                 }
             }
         }
@@ -248,13 +248,17 @@ private struct NextSetControls: View {
 }
 
 /// Counts up from the end of the last set. Drawn by the system, so it ticks without updates.
-/// Stops at 45:00, when the session counts as over: if the phone never heard the workout end
-/// (watch out of range), the clock doesn't run on for hours.
+/// Bound the timer even when the phone is suspended and the watch is out of range.
 private struct RestTimer: View {
     let since: Date
+    let until: Date?
     var body: some View {
-        Text(timerInterval: since...since.addingTimeInterval(45 * 60), countsDown: false)
-            .multilineTextAlignment(.trailing)
+        if let until, until > since {
+            Text(timerInterval: since...until, countsDown: false)
+                .multilineTextAlignment(.trailing)
+        } else {
+            Text("Rest")
+        }
     }
 }
 

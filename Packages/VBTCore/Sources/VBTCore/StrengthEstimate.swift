@@ -32,7 +32,7 @@ extension Exercise {
     public var hasPublishedMVT: Bool {
         switch self {
         case .benchPress, .squat, .overheadPress, .deadlift: true
-        case .latPulldown, .row, .tBarRow, .curl, .curlOneArm: false
+        case .latPulldown, .tricepsPushdown, .row, .tBarRow, .curl, .curlOneArm: false
         }
     }
 }
@@ -208,7 +208,9 @@ public struct StrengthEstimator: Sendable {
                                  repsInReserve: 0), false)
         }
 
-        guard s.hasCompleteSpeeds, let rir = RepsInReserve.estimate(cleanMCVs: s.cleanMCVs, failureVelocity: failure.velocity) else {
+        // Machine handle speeds have no calibrated near-failure reference yet.
+        guard exercise != .tricepsPushdown, s.hasCompleteSpeeds,
+              let rir = RepsInReserve.estimate(cleanMCVs: s.cleanMCVs, failureVelocity: failure.velocity) else {
             // No speed: assume failure. Likely low, so the range leans up (up to 3 reps left).
             let e = OneRepMax.epley(weightLb: w, totalReps: reps)
             let hi = OneRepMax.epley(weightLb: w, totalReps: reps + 3)

@@ -34,6 +34,7 @@ final class SetSession {
     private var traceSegments: [String] = []
     private var bufferTrace = false
     private var saveIssue: String?
+    @ObservationIgnored private var restExpiry: Task<Void, Never>?
     private var hapticTask: Task<Void, Never>?
     @ObservationIgnored private var recordTask: Task<Void, Never>?
     private(set) var statusMessage: String?
@@ -84,6 +85,15 @@ final class SetSession {
     private func note(_ message: String) {
         notes.append(WorkoutManager.clock.string(from: .now) + " " + message)
     }
+
+    /// Full debug dumps only. Acknowledgement measures the software round trip,
+    /// not when iOS actually drew the count. Ignore late replies from earlier sets.
+    func noteMirror(_ state: LiveSetState, _ result: String) {
+        guard recordDebug, phase != .idle, state.setID == setID else { return }
+        let ms = Int(Date.now.timeIntervalSince(state.sentAt) * 1000)
+        note("mirror \(state.phase.rawValue) rep \(state.repCount) · \(result) · \(ms) ms")
+    }
+
     /// Used to save the set when nobody tapped End Set (workout ended outside the app).
     private var container: ModelContainer?
 
@@ -118,6 +128,7 @@ final class SetSession {
         // set that starts at 100 Hz.
         notes = workout.log.suffix(6).map { "(workout) " + $0 }
         note("set started from \(origin)")
+        restExpiry?.cancel()
         workoutEndedAt = nil
         phase = .starting
         savedSet = nil
@@ -236,7 +247,7 @@ final class SetSession {
                             dropPercent: dropPercent, thresholdPercent: thresholdPercent, rackIt: rackIt,
                             repMCVs: timeline.tracker.mcvs, startedAt: phase == .idle ? nil : setStart, exercise: exercise,
                             workoutEndedAt: workoutEndedAt, firstTargetRep: firstTargetRep, setID: setID,
-                            saveIssue: saveIssue)
+                            saveIssue: saveIssue, restStartedAt: phase == .idle && lastSaved?.uuid == setID ? lastSavedAt : nil)
     }
 
     /// Mirror the current state to the phone (best effort, only when it's reachable).
@@ -382,6 +393,16 @@ final class SetSession {
             saveIssue = nil
             savedSet = set
             lastSavedAt = .now
+            // The workout keeps the watch running while the phone may be suspended.
+            // Refresh the same idle snapshot once so the phone can dismiss its card.
+            restExpiry?.cancel()
+            if workoutEndedAt == nil {
+                restExpiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(LiveSetState.restTimeout)) } catch { return }
+                    guard let self, self.phase == .idle, self.setID == id, self.workoutEndedAt == nil else { return }
+                    self.publishLive()
+                }
+            }
             WKInterfaceDevice.current().play(.success)
             WatchSync.shared.send([set])
             updateRecords(for: set, context: context)
@@ -443,6 +464,7 @@ final class SetSession {
     }
 
     func endWorkout() async {
+        restExpiry?.cancel()
         await workout.end()
         workoutEndedAt = .now
         publishLive()
@@ -452,6 +474,7 @@ final class SetSession {
     /// HealthKit failed it. Save the set in progress instead of leaving it running with
     /// its sensors cut off.
     private func workoutEndedExternally() {
+        restExpiry?.cancel()
         workoutEndedAt = .now
         guard phase != .idle else { publishLive(); return }
         guard let context = container?.mainContext else { return }

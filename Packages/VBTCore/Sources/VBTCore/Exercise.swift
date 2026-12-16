@@ -10,6 +10,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
     case overheadPress = "ohp"
     case deadlift
     case latPulldown = "pulldown"
+    case tricepsPushdown = "pushdown"
     case row
     case tBarRow = "tbar-row"
     case curl
@@ -29,6 +30,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "Overhead Press"
         case .deadlift: "Deadlift"
         case .latPulldown: "Lat Pulldown"
+        case .tricepsPushdown: "Triceps Pushdown"
         case .row: "Row (Barbell / DB)"
         case .tBarRow: "T-Bar Row"
         case .curl: "Curl (Preacher / EZ)"
@@ -43,6 +45,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "OHP"
         case .deadlift: "Deadlift"
         case .latPulldown: "Pulldown"
+        case .tricepsPushdown: "Pushdown"
         case .row: "Row"
         case .tBarRow: "T-Bar Row"
         case .curl: "Curl"
@@ -68,6 +71,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: 0.19
         case .deadlift: 0.14
         case .latPulldown: 0.45
+        case .tricepsPushdown: 0.25 // Placeholder only. Use reps alone for estimates.
         // Prone bench pull MVT is ~0.50 m/s (Sánchez-Medina 2014); bent-over rows are similar.
         case .row, .tBarRow: 0.50
         // No established curl MVT; speeds are an estimate from elbow angle × limb length.
@@ -82,6 +86,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: 95
         case .deadlift: 275
         case .latPulldown: 120
+        case .tricepsPushdown: 40
         case .row: 135
         case .tBarRow: 90
         case .curl: 65
@@ -91,7 +96,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
 
     public var minWeightLb: Double {
         switch self {
-        case .curlOneArm: 5
+        case .curlOneArm, .tricepsPushdown: 5
         case .latPulldown, .row, .tBarRow, .curl: 10
         default: 45
         }
@@ -137,6 +142,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         case .overheadPress: "Settle at the shoulders, then press"
         case .deadlift: "Set your grip, settle, then pull"
         case .latPulldown: "Sit, settle with arms up, then pull"
+        case .tricepsPushdown: "Settle at the top, press down, then return"
         case .row: "Hinge over, settle with arms hanging, then row"
         case .tBarRow: "Hinge over the bar, settle with arms hanging, then row"
         case .curl: "Watch on a curling arm. Settle, then curl"
@@ -148,7 +154,10 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
         var c = RepDetectorConfig()
         switch self {
         case .benchPress:
-            break
+            // Tremor can go quiet for several seconds during a grinding press. The
+            // normal lockout check still closes a completed rep after 0.3 s.
+            c.longStillDuration = 6
+            c.maxLockoutChangeDegrees = 75
         case .squat:
             // Hands ride on the bar on your back: bigger range, slower descents, and the
             // torso lean rotates the wrist more than a bench does. Walk-outs and re-racks
@@ -157,6 +166,7 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
             c.minEccentricDisplacement = 0.12
             c.maxWristRotationDegrees = 60
         case .overheadPress:
+            c.retryAfterSetup = true
             c.concentricFirst = true
             c.minConcentricDisplacement = 0.15
         case .deadlift:
@@ -171,6 +181,13 @@ public enum Exercise: String, Codable, CaseIterable, Sendable, Identifiable {
             // short 0.15–0.25 m pull and was counted as an extra rep (2026-11-30 gym test).
             c.minConcentricDisplacement = 0.30
             c.maxWristRotationDegrees = 50
+        case .tricepsPushdown:
+            // Vertical machine handles only. Wait for the return to count a press.
+            // Provisional ranges until we have recorded pushdown sets.
+            c.invertVertical = true
+            c.concentricFirst = true
+            c.minConcentricDisplacement = 0.15
+            c.maxWristRotationDegrees = 60
         case .row, .tBarRow:
             // Bent-over barbell, one-arm dumbbell or T-bar (landmine or chest-supported) row: the
             // hand rises on the pull. Seated cable rows move horizontally and can't be tracked

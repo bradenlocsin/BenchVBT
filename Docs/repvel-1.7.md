@@ -24,13 +24,20 @@ A short last bench movement can prompt a review. This leaves the count unchanged
 - The target belongs to the original detection sequence. Correcting the count preserves that evidence. An older set can show an estimated crossing if the original threshold is available.
 - Today compares the first measured completion with the first successful set from the previous training day at the same load and lift. A session estimate uses the highlighted lift and its history. Trends show differences without declaring a plateau from a short run of data.
 
+## Local changes since build 10
+
+- **Bench** waits longer through a quiet mid-press and compares each lockout with the first wrist position to reject post-set movement. **OHP** retries a first press after setup if the wrist turned into position and settled. End the set manually. Saved sets retain their original detections.
+- **Triceps Pushdown** is a beta lift for vertical machine handles. Use matching phone and Watch builds. The detector looks for a downward press followed by a return. Counts and speed need field checks. The strength estimate uses reps and weight.
+- **Lock Screen** updates are sent in order. The Watch requests a reply after the phone writes the update and resends the latest state on reconnection. After ten minutes of rest the clock stops and the apps request dismissal. A disconnected, suspended phone can keep a stale card until it wakes. This leaves the workout running.
+- **Set details → Report a problem** opens a note. **Draft email to support** prepares a message with notes and the phone build for review. Keep health details and workout files out of support email. There is no automatic upload or agent inbox. For private analysis, use the trace workflow below.
+
 ## Keep one motion trace
 
 1. Before training, turn on **Settings → Buffer last set** on the watch. This holds the set’s wrist motion in memory. The default is off.
-2. After ending the set, review any correction and select **Keep trace on iPhone** on the watch before the next set. The watch queues the file for the paired phone. Starting another set, disabling the buffer, discarding a draft or ending the app can clear unsaved motion.
+2. After ending the set, review any correction and select **Keep trace on iPhone** on the watch before the next set. Alternatively, open the saved set on iPhone, tap **Report a problem → Keep trace from Watch** and wait for **Export private trace**. The request names this set only. Export includes the typed notes, or existing trace notes if the field is empty. To save notes on the phone, use the next step. The watch queues the file for the paired phone. Starting another set, disabling the buffer, discarding a draft or ending the app can clear unsaved motion.
 3. Open the set or **Settings → Optional diagnostics** on iPhone. Add notes about actual reps, assistance, unusual pauses and the rep where a buzz was felt. Tap **Save notes**. Use **Share this trace** to export a single JSON with the notes, measurements, original timestamps, corrections and motion segments. The ordinary share image omits this information.
 4. Each device retains at most five saved traces. The seven-day lifetime starts when the trace was kept. Editing notes does not extend it. The app prunes files when opened or accessed. **Delete trace** queues removal on the other device too. Previously exported files are independent copies.
-5. **Record debug dump** is separate. Enable it beforehand for full calibration folders and raw 800 Hz capture where supported. The watch retains up to ten folders. Ordinary detection uses 200 Hz device motion when available, with a 100 Hz fallback. Enabling a setting later cannot recreate past motion.
+5. **Record debug dump** is separate. Enable it beforehand for full calibration folders and raw 800 Hz capture where supported. The watch retains up to ten folders. Ordinary detection uses 200 Hz device motion when available, with a 100 Hz fallback. Enabling a setting later cannot recreate past motion. In new dumps, look in `meta.json` for `mirror` notes. They log replies received during the set with round-trip time and the count ActivityKit returned, or an unavailable connection. A reply cannot verify the exact time a rep became visible. The file closes at set end, so late replies may be missing.
 
 Replay either format from the repository root. Replace the example paths with local files.
 
@@ -113,6 +120,8 @@ Use disposable test sets and export any existing data first. Keep the detector c
 - [ ] Save a watch-only set away from the phone, edit it, then reconnect. Check that both devices converge to one corrected set. Repeat after deleting a disposable set and requesting full history. Verify that a stale delivery cannot restore it.
 - [ ] Test a short movement, a paused set, successive touch-and-go reps, an interrupted set and End Set from the Lock Screen. Check counts, whether a cue arrived before the next rep, the rest timer and the next load. Dismissing the Live Activity should leave the workout running. End Workout should close the card.
 - [ ] Keep one trace, add notes, export, replay, delete and reconnect. Confirm no duplicate trace or stale transfer restores a deleted file. Use **Resend to iPhone** on the watch if needed.
+- [ ] Start a set from the phone, lock it, and record whether each count appears before unlocking. End the set from the Watch. Check rest begins at save time, a new set cancels the old timeout, and ten minutes without another set dismisses the card while the workout continues. Repeat after briefly disconnecting the devices.
+- [ ] Request a buffered trace from the phone, export it privately, then replay it. Try requesting an older unkept set after a new set starts. Verify that the new set is never substituted. Inspect a support draft without sending it.
 - [ ] Record watch model, OS, battery before and after, and elapsed time. Compare similar workouts with diagnostics off, the last-set buffer on and full debug enabled separately. Check sample rates, sensor fallback and gaps. Confirm earlier reps remain after a fallback.
 
 ## Field validation

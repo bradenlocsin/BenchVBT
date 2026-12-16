@@ -289,6 +289,20 @@ final class PhoneSync: NSObject {
         flushAfterActivation()
     }
 
+    /// Request only the selected set after the user opts in. The actual trace comes
+    /// through the existing file delegate and follows the normal retention rules.
+    func requestTrace(_ id: UUID) async -> Bool {
+        guard !DemoData.isRequested, WCSession.isSupported(), TransferQueue.canTransfer,
+              WCSession.default.isReachable, !TraceDeletion.contains(id),
+              !TombstoneStore.current.contains(id) else { return false }
+        let key = SyncProtocol.keepTraceKey
+        return await withCheckedContinuation { continuation in
+            WCSession.default.sendMessage([key: id.uuidString], replyHandler: { response in
+                continuation.resume(returning: response[key] as? String == id.uuidString)
+            }, errorHandler: { _ in continuation.resume(returning: false) })
+        }
+    }
+
     func removeTrace(_ id: UUID, notify: Bool = true) {
         guard !DemoData.isRequested else { return }
         TraceStore.remove(id)
@@ -366,10 +380,12 @@ final class PhoneSync: NSObject {
             } else if let previous = live {
                 finishLive(LiveStateFilter.finished(previous, idle: state))
                 pendingStart = nil
+            } else if !isStarting {
+                LockScreenActivity.shared.reconcileIdle(state)
             }
             if state.saveIssue != nil { LockScreenActivity.shared.endNow() }
             // The workout ended on the watch: the session's over, so close the Lock Screen card.
-            if !state.isActive, let ended = state.workoutEndedAt {
+            if !state.isActive, !isStarting, let ended = state.workoutEndedAt {
                 LockScreenActivity.shared.workoutEnded(at: ended)
             }
             if state.isActive {
@@ -482,6 +498,17 @@ extension PhoneSync: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         nonisolated(unsafe) let info = message
         Task { @MainActor in self.apply(info) }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any],
+                             replyHandler: @escaping ([String: Any]) -> Void) {
+        nonisolated(unsafe) let info = message
+        nonisolated(unsafe) let reply = replyHandler
+        Task { @MainActor in
+            self.apply(info)
+            let count = await LockScreenActivity.shared.updatedRepCount(for: self.live?.setID)
+            reply(count.map { ["activityReps": $0] } ?? [:])
+        }
     }
 
     /// The watch's latest live state (fallback for dropped live messages).
