@@ -2,9 +2,9 @@
 
 ## Beta readiness · 2026-12-15
 
-[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Owner phone alert per new signup [built locally](../website/LAUNCH.md#waitlist-follow-up): ntfy push, total only, `cf:check` passed with a fake receiver. Uncommitted, not deployed. Next — owner subscribes in ntfy, then approve setting `SIGNUP_ALERT_URL` and a production release.
+[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Owner [phone alert](../website/LAUNCH.md#waitlist-follow-up) per new signup is live: `86945f7` (version `a79f63fc`) pushes to a private ntfy topic in the `SIGNUP_ALERT_URL` secret, total only. One production test signup alerted and was deleted; waitlist back to 0. Next — visitor confirmation emails if wanted.
 
-Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, now serving `13a2c2f` (version `3a9448c7`). It adds a Worker HTTP→HTTPS redirect and strips `oai-authenticated-*` headers; Always Use HTTPS is on at the edge. Live check (now including plain HTTP), demo and asset loads passed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
+Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, now serving `86945f7` (version `a79f63fc`). It adds a Worker HTTP→HTTPS redirect and strips `oai-authenticated-*` headers; Always Use HTTPS is on at the edge. Live check (now including plain HTTP), demo and asset loads passed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
 
 [Unsigned phone and standalone Watch archives](../project.yml) passed [checks](../scripts/check_testflight_archive.py) with [offline privacy](../Shared/PrivacyView.swift). Simulated double-app rejected. [Privacy](https://repvel.app/privacy) live. Enrollment, signing, upload and paired installation pending.
 
