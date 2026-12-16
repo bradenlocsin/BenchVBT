@@ -4,6 +4,18 @@ December 15, 2026. [Public v1](https://repvel.greenchime8192.chatgpt.site) uses 
 
 [repvel.app](https://repvel.app) and [www.repvel.app](https://www.repvel.app) are active with HTTPS. The [Worker](worker/index.ts) redirects www to the apex with HTTP 308, preserving path and query. Public page, metadata, sitemap, image and redirect checks passed. The production waitlist rejected invalid input and ignored a filled bot field as expected. Inserts and duplicate handling were tested in temporary local D1 only.
 
+## Waitlist follow-up
+
+**Verified December 15, 2026.** The [form](app/waitlist.tsx) confirms signup on screen. The [handler](app/api/waitlist/route.ts) saves a normalized email and signup time in [`DB.beta_signups`](db/schema.ts), with one row per email. A read-only Sites check confirmed a stored signup. Neither the owner nor the visitor receives automatic email. To check signups privately, use Sites for the [current project](.openai/hosting.json), inspect the database overview and read the table. Report counts by default. Keep addresses and exports out of Git.
+
+**Proposed work, in priority order** (no implementation or sending authorized by this note)
+
+1. **Instant owner alerts.** Notify `beta@repvel.app` once per newly saved signup. Include the time and omit the visitor’s address. First, use temporary D1 and a fake mail sender to prove a new insert triggers one alert and a duplicate, bot submission or failed insert triggers none. Keep signups saved if mail delivery fails. Make retries safe against duplicate alerts.
+2. **Visitor confirmations.** Send one welcome email from `beta@repvel.app` after signup. Explain that invitations come separately, a spot is not guaranteed and removal is available through `privacy@repvel.app`. Prevent abuse and preserve identical public responses for new and existing addresses.
+3. **Private dashboard.** Show the total, signup growth over time and a newest-first list of email addresses and signup dates. Offer CSV export. Verify owner access on the server for both the list and export. Test that signed-out visitors and other users cannot access either. Follow the [retention and removal policy](app/privacy/page.tsx) for records and copies.
+
+Before enabling mail, verify supported delivery options and costs, review provider disclosures and confirm how to remove a test record. Obtain approval before sending real email, changing accounts, spending or deploying.
+
 ## Simulator checks
 
 The [live demo](https://repvel.app/#demo) rendered on desktop and at 390 × 844. Menu navigation, pause, resume and the expanded phone controls worked. With the default 315 lb max and 20% target, 225 lb produced 11 simulated reps with the first strong tap on rep 6. At 275 lb the set had six reps with a tap on rep 5. At 280 lb and a 35% target, loss reached 38% without meeting the two-rep rule. The [demo](app/demo.tsx) now explains that result. These are illustrative checks of the default simulation, independent of hardware validation.
