@@ -342,6 +342,14 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .reports{background:radial-gradient(ellipse 58% 50% at 50% 67%,#0e303c,transparent)}
   .tilt{width:min(80%,335px)}
   .faq summary{font-size:1.055rem;min-height:68px}
+  /* Phones: the live demo comes straight after the intro, before "Why speed". */
+  main{display:flex;flex-direction:column}
+  main>section{order:3}
+  #overview{order:1}
+  #demo{order:2}
+  .head-inner nav a{order:3}
+  .head-inner nav a[href="#overview"]{order:1}
+  .head-inner nav a[href="#demo"]{order:2}
 }
 @media(max-width:540px){
   .hero-frame{padding-block:39px 12px}
@@ -420,9 +428,11 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .demo h2{font-size:clamp(2.4rem,3.2vw,3.7rem)}
 .demo h2 em{display:block}
 .demo .description{margin-top:clamp(12px,1.8vh,20px);max-width:32ch}
-.try-max{display:inline-flex;align-items:center;gap:7px;margin-top:10px;padding:6px 0;color:var(--mint);font-size:.95rem;font-weight:500;letter-spacing:-.01em}
-.try-max svg{transition:transform .2s}
-@media(hover:hover){.try-max:hover svg{transform:translateX(3px)}}
+.demo-side .settings .control.max{display:grid;gap:4px;padding:16px 18px 10px;border:1px solid #2ee0ad55;border-radius:14px;
+  background:linear-gradient(180deg,#2ee0ad14,#2ee0ad05)}
+/* The visitor's own bench max makes the demo theirs, so it leads. */
+.demo-side .settings .control.max>span{font-size:1rem;color:var(--paper)}
+.demo-side .settings .control.max output{font-size:1.85rem;font-weight:600;letter-spacing:-.03em;color:var(--mint)}
 .control.beckon>span>span,.control.beckon output{color:var(--mint);transition:color .3s}
 .control.beckon .range::-webkit-slider-thumb{box-shadow:0 0 0 1px #72d4b2,0 0 0 7px #5bf0be26,0 1px 13px #6ef9b780}
 .demo-side .settings{display:contents}
@@ -597,17 +607,19 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .demo{padding-block:22px 36px}
   .demo-grid{display:flex;flex-direction:column;align-items:stretch;gap:10px}
   .demo-side,.demo-stage,.demo-side .settings{display:contents}
+  /* The visitor's own bench max comes first: it makes the demo theirs. */
   .demo-intro{order:1}
-  .stage{order:2}
-  .demo-side .weight{order:3}
-  .readouts{order:4}
-  .velocity{order:5}
-  .status{order:6}
-  .demo-side .play{order:7}
-  .settings-toggle{order:8}
-  .demo-side .settings{order:9}
-  .demo-how{order:10}
-  .demo-side .aside{order:11}
+  .demo-side .settings .control.max{order:2}
+  .stage{order:3}
+  .demo-side .weight{order:4}
+  .readouts{order:5}
+  .velocity{order:6}
+  .status{order:7}
+  .demo-side .play{order:8}
+  .settings-toggle{order:9}
+  .demo-side .settings{order:10}
+  .demo-how{order:11}
+  .demo-side .aside{order:12}
   .demo h2{font-size:clamp(1.95rem,8.2vw,3.2rem)}
   .demo h2 em{display:inline}
   .demo .eyebrow{margin-bottom:6px}
@@ -615,7 +627,6 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .stage{height:clamp(190px,25svh,300px);margin-inline:calc(var(--gutter) * -1)}
   .presets{flex-wrap:nowrap;overflow-x:auto;margin-top:2px;scrollbar-width:none}
   .presets button{flex:none;padding:5px 10px}
-  .try-max{margin-top:4px;font-size:.92rem}
   .demo-next{flex-direction:column;align-items:stretch;gap:18px;margin-top:34px;padding-top:28px}
   .demo-next .button{width:100%}
   .weight{gap:0;padding:0}
@@ -640,7 +651,10 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .settings-toggle svg{color:var(--mint);transition:transform .2s}
   .settings-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
   .demo-side .settings .control{display:none}
-  .demo-side .settings.open .control{display:grid;gap:0;order:9}
+  .demo-side .settings.open .control:not(.max){display:grid;gap:0;order:10}
+  .demo-side .settings .control.max{display:grid;margin-top:8px;padding:14px 16px 10px}
+  .demo-side .settings .control.max>span{font-size:.95rem}
+  .demo-side .settings .control.max output{font-size:1.7rem}
   .aside{gap:2px}
   .demo .caveat{font-size:.78rem}
 }

@@ -248,17 +248,21 @@ export function Demo({ motion }: { motion: boolean }) {
     setFlash(f => f + 1)
     if (motion) engine.current?.signal("cue")
   }
-  function showMax() {
-    interact()
-    setSettings(true)
-    setBeckon(true)
-    window.setTimeout(() => setBeckon(false), 1600)
-    requestAnimationFrame(() => {
-      const input = maxInput.current
-      input?.scrollIntoView({ block: "nearest", behavior: motion ? "smooth" : "auto" })
-      input?.focus({ preventScroll: true })
-    })
-  }
+  // The hero's "Try your bench max" link lands here: point at the max
+  // without stopping the demo from playing on its own.
+  useEffect(() => {
+    let timer = 0
+    const point = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        setBeckon(true)
+        maxInput.current?.focus({ preventScroll: true })
+        timer = window.setTimeout(() => setBeckon(false), 2400)
+      }, 450)
+    }
+    window.addEventListener("repvel:try-max", point)
+    return () => { window.clearTimeout(timer); window.removeEventListener("repvel:try-max", point) }
+  }, [])
   function another() {
     interact()
     setSeed(seed + 1)
@@ -357,7 +361,6 @@ export function Demo({ motion }: { motion: boolean }) {
             <p className="eyebrow"><span className="signal"/>Live demo</p>
             <h2 id="demo-title">Load the bar. <em>See when you slow down.</em></h2>
             <p className="description">As you fatigue, your reps slow down. Choose a weight and see when Repvel would tap your wrist.</p>
-            <button type="button" className="try-max" onClick={showMax}>Try your bench max<ArrowRight size={15} aria-hidden="true"/></button>
           </div>
 
           <div className="weight" role="group" aria-labelledby="weight-label">
@@ -382,13 +385,13 @@ export function Demo({ motion }: { motion: boolean }) {
 
           <button type="button" className="settings-toggle" aria-expanded={settings} aria-controls="demo-settings" onClick={() => setSettings(!settings)}>
             <SlidersHorizontal size={16} aria-hidden="true"/>
-            <span>{settings ? "Your bench max and target" : "Try your bench max"}</span>
-            <span className="values">{max} lb · {target}%</span>
+            <span>Speed loss target</span>
+            <span className="values">{target}%</span>
             <ChevronDown size={16} aria-hidden="true"/>
           </button>
           <div id="demo-settings" className={"settings" + (settings ? " open" : "")}>
             <label className={"control max" + (beckon ? " beckon" : "")}>
-              <span><span>Bench press max</span><output>{max} lb</output></span>
+              <span><span>Your bench press max</span><output>{max} lb</output></span>
               <input ref={maxInput} aria-label="Bench press max" className="range" type="range" min={135} max={405} step={5} value={max} aria-valuetext={max + " pounds"}
                 style={fill(max, 135, 405)} onChange={e => changeMax(e.currentTarget.valueAsNumber)}/>
             </label>

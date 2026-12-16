@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import { checkLive, checkLocal, checkPages } from './check-launch.mjs'
 
-const targets = {
+export const targets = {
   preview: { name: 'repvel-preview', database: 'repvel-waitlist-preview', limiter: '1002' },
   production: { name: 'repvel-production', database: 'repvel-waitlist-production', limiter: '1001' },
 }

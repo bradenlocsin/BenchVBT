@@ -19,7 +19,9 @@ export function Navigation() {
   useEffect(() => {
     const list = [...sections.map(s => s[0]), "waitlist"].map(id => document.getElementById(id)!)
     const mark = () => {
+      // By position, not document order: phones show the demo before "Why speed".
       const current = list.filter(s => s && s.getBoundingClientRect().top <= window.innerHeight * .36)
+        .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
       setActive(current.at(-1)?.id ?? "overview")
     }
     const close = (e: KeyboardEvent) => {
@@ -128,7 +130,9 @@ export function Hero({ motion, onMotion }: { motion: boolean; onMotion: () => vo
           <p>See the progress your workout log misses. Repvel estimates every rep’s speed on Apple Watch and taps your wrist when your bench press slows to your target.</p>
           <div className="actions">
             <a href="#waitlist" className="button primary">Join waitlist</a>
-            <a href="#demo" className="button quiet"><Activity size={19} aria-hidden="true"/>Try live demo</a>
+            <a href="#demo" className="button quiet" onClick={() => window.dispatchEvent(new Event("repvel:try-max"))}>
+              <Activity size={19} aria-hidden="true"/>Try your bench max
+            </a>
           </div>
         </div>
         <WatchModel repIndex={rep} motion={motion}/>
