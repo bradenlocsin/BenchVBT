@@ -55,9 +55,27 @@ node scripts/check-launch.mjs
 
 The last command starts the built Worker on loopback, migrates a temporary D1 database, checks the pages and signup behavior, then removes its temporary state. For manual inspection, see the local D1 setup and preview commands in [README](README.md). Use fictional addresses in local tests.
 
+## Pending website update
+
+The education pass in `6e7baaf` on `repvel-1.7.1` adds the explanation of rep speed, Watch cue, [dynamic set takeaway](lib/summary.ts), barbell polish and post-demo waitlist prompt. Its earlier local checks covered reduced motion, WebGL fallback and widths from 320 to 1440 pixels. The built preview uses `website-build` in `.claude/launch.json` on port 8790. The Cloudflare workflow follows that commit. The review aligned loss percentages across the chart and summary, clarified the first-rep example and added script and stylesheet checks.
+
 ## Future releases
+
+For the owner-controlled Worker, use [Cloudflare setup and releases](CLOUDFLARE.md). Until cutover, the production release steps for Sites follow.
 
 1. Compare the hosted version and the [manifest](.openai/hosting.json) before editing. Deploy only the website using the current Sites project. Preserve the server-side D1 binding `DB` and [beta_signups](drizzle/0000_chemical_vampiro.sql). Keep signup details out of Git. Avoid reapplying migrations.
 2. Review [support](app/support/page.tsx) and [privacy](app/privacy/page.tsx) against actual app and provider behavior. Keep [contact and origin](app/site.ts), robots.txt and sitemap.xml in sync. Confirm the process for removal requests and end-of-beta deletion.
 3. Run local checks above. After approval and publication, run `node scripts/check-launch.mjs --live` for read-only checks. Check the mobile menu, simulator and waitlist while signed out. Preserve the database during any rollback.
 4. For an end-to-end production signup check, first confirm permission and a way to delete the test entry. Use one controlled address twice, verify one record and remove only that record. Invitations are separate.
+
+## Self-hosting on Cloudflare
+
+**December 15, 2026 · Local checks passed.** Run `npm run cf:check` without an account. [Setup, release commands and rollback](CLOUDFLARE.md) cover the move from Sites to owner-managed Workers. The new preview database is ready. The Sites waitlist remains the source for existing signups.
+
+Observed: `wrangler deploy --dry-run --config dist/server/wrangler.json` bundled the built Worker without uploading. Total 1.47 MB, 408 KB gzip, 37 static assets, binding `env.DB`. The Sites build step only copies `.openai/hosting.json` and `drizzle/` into `dist/.openai`. No page uses [ChatGPT sign-in](app/chatgpt-auth.ts). The connector hook in the [Worker](worker/index.ts) is inactive without `ctx.props`.
+
+The [release script](scripts/cloudflare.mjs) stages a copy of the default build, selects a separate Worker and D1 database for each target and checks the deployed Git revision. The [Vite config](vite.config.ts) still uses the starter name and placeholder ID for the Sites build.
+
+Limits per [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/), read December 15, 2026. The free plan allows 100,000 requests a day and 10 ms CPU per request. Worker size is listed as 3 MB on Free, though an older copy differs. Server rendering may exceed 10 ms. This is unmeasured, so test on `workers.dev` first and consider Workers Paid ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
+
+On Free or Pro the [DNS transition](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/) includes changing nameservers at Porkbun. Verify all mail and verification records before switching. Preserve the Sites fallback and reconcile late signups.

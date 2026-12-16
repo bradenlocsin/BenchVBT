@@ -3,7 +3,7 @@ import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
-  fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     const url = new URL(request.url);
     if (url.hostname === "www.repvel.app") {
       url.host = "repvel.app";
@@ -30,7 +30,15 @@ const worker = {
         },
       };
     }
-    return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
+    const response = await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
+    if (!env.REPVEL_RELEASE) return response;
+
+    const result = new Response(response.body, response);
+    result.headers.set("X-Repvel-Release", env.REPVEL_RELEASE);
+    if (url.hostname.endsWith(".workers.dev")) {
+      result.headers.set("X-Robots-Tag", "noindex");
+    }
+    return result;
   },
 };
 

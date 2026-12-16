@@ -90,3 +90,13 @@ test('summaries and suggestions hold across weights, maxes, days and targets', (
     }
   }
 })
+
+test('the last rep of the 260 lb example stays below a 39% target', () => {
+  const { speeds } = simulate(295, 260)
+  const { reps, cue } = analyze(speeds, 39)
+  const last = reps.at(-1)
+  assert.equal(cue, null)
+  assert.equal(Math.round(last.drop), 39)
+  assert.equal(shownPercent(last.drop, 39), 38)
+  assert.match(outcome(speeds, 39).detail, /peaked at 38% on rep 5/)
+})

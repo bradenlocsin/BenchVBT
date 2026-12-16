@@ -61,7 +61,7 @@ function HowItWorks() {
         <div>
           <p className="eyebrow"><span className="signal"/>Why rep speed</p>
           <h2 id="how-title">Same weight. Same reps. <em>Different story.</em></h2>
-          <p className="description">You benched 225 for five reps last week. You did it again today. Your workout log looks identical. But today, the same weight moved {gain}% faster.</p>
+          <p className="description">You benched 225 for five reps last week. You did it again today. Your workout log looks identical. Today, your first rep was {gain}% faster.</p>
           <p className="description aside-copy">When sleep, warm-up and technique are similar, a faster bar at the same weight can be an early sign you’re getting stronger.</p>
           <div className="steps">
             <div><ChartNoAxesColumn aria-hidden="true"/><div><h3>See progress between personal records</h3><p>Compare your first rep with the last time you lifted that weight, right on your iPhone.</p></div></div>

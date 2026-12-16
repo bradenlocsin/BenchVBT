@@ -312,7 +312,7 @@ export function Demo({ motion }: { motion: boolean }) {
   const tapping = reached && status !== "preview"
   const share = Math.round(load / max * 100)
   const choices = presets.filter(p => p >= range.low && p <= range.high)
-  const suggestion = status === "done" && baseline === null ? suggestTarget(set.speeds, target) : null
+  const suggestion = status === "done" && (baseline === null || baseline === target) ? suggestTarget(set.speeds, target) : null
   const comparison = status === "done" && baseline !== null && baseline !== target ? compareTargets(set.speeds, baseline, target) : null
 
   let headline: string, detail: string, footer: ReactNode = null
@@ -435,7 +435,7 @@ export function Demo({ motion }: { motion: boolean }) {
               <dd><b key={"r" + shown}>{shown || "–"}</b><span> / {reps.length}</span></dd></div>
             <div><dt>Speed</dt><dd><b key={"s" + shown}>{current ? current.speed.toFixed(2) : "–"}</b><span> m/s</span></dd></div>
             <div className={current?.cue ? "hit" : ""}><dt>{current?.cue ? "Speed loss · tap" : "Loss"}</dt>
-              <dd><b key={"l" + shown + "-" + target + (current?.cue ? "-" + flash : "")}>{current ? Math.round(current.drop) : "–"}</b><span>%</span></dd></div>
+              <dd><b key={"l" + shown + "-" + target + (current?.cue ? "-" + flash : "")}>{current ? shownPercent(current.drop, target) : "–"}</b><span>%</span></dd></div>
           </dl>
 
           <Chart set={set} reps={reps} done={done} selected={selected} status={status} target={target} flash={flash} hint={!touched}
@@ -530,7 +530,7 @@ function Chart({ set, reps, done, selected, status, target, flash, hint, onPick,
             return (
               <button type="button" key={i} className={classes}
                 aria-pressed={selected === rep.number}
-                aria-label={`Rep ${rep.number}, ${rep.speed.toFixed(2)} meters per second, ${Math.round(rep.drop)}% speed loss${rep.cue ? ", first strong tap" : ""}${complete ? "" : ", not played yet"}`}
+                aria-label={`Rep ${rep.number}, ${rep.speed.toFixed(2)} meters per second, ${shownPercent(rep.drop, target)}% speed loss${rep.cue ? ", first strong tap" : ""}${complete ? "" : ", not played yet"}`}
                 onPointerEnter={e => { if (e.pointerType === "mouse") setHover(rep.number) }}
                 onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setHover(rep.number) }} onBlur={() => setHover(null)}
                 onClick={() => onPick(rep.number)}>
@@ -567,7 +567,7 @@ function Chart({ set, reps, done, selected, status, target, flash, hint, onPick,
         {tipRep && (
           <div className={"tip" + (tipRep.index / columns > 0.6 ? " left" : "")} style={{ left: (tipRep.index + 0.5) / columns * 100 + "%", top: y(tipRep.speed) + "%" }} aria-hidden="true">
             <strong>Rep {tipRep.number} · {tipRep.speed.toFixed(2)} m/s</strong>
-            <span>{Math.round(tipRep.drop)}% below fastest{tipRep.cue ? " · first strong tap" : ""}</span>
+            <span>{shownPercent(tipRep.drop, target)}% below fastest{tipRep.cue ? " · first strong tap" : ""}</span>
           </div>
         )}
       </div>
