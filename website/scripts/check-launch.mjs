@@ -125,8 +125,11 @@ export async function checkLive(release) {
     const www = await fetch('https://www.repvel.app' + path, { redirect: 'manual', signal: AbortSignal.timeout(12000) })
     assert.ok([301, 308].includes(www.status), 'www ' + path + ' returned ' + www.status)
     assert.equal(www.headers.get('location'), origin + path)
+    const plain = await fetch('http://repvel.app' + path, { redirect: 'manual', signal: AbortSignal.timeout(12000) })
+    assert.ok([301, 308].includes(plain.status), 'http ' + path + ' returned ' + plain.status)
+    assert.equal(plain.headers.get('location'), origin + path)
   }
-  console.log('HTTPS and permanent www redirect passed. Live signup was not submitted.')
+  console.log('HTTPS, plain HTTP redirect and permanent www redirect passed. Live signup was not submitted.')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
