@@ -23,11 +23,14 @@ Usage
     # row, tbar-row, curl). Exports from before the exercise column count as bench.
     python3 scripts/calibrate.py compare ... --exercise bench
 
+    # Optional: replay TARGET HIT at the threshold used when filming bench or squat.
+    python3 scripts/calibrate.py compare ... --threshold 20
+
 Calibration CSV (one row per rep; see Docs/calibration-howto.md):
     set,rep,fps,start_frame,end_frame,travel_cm[,app_rep]
     - fps and travel_cm can be left blank after the first row of a set: they carry down.
-    - app_rep (optional): the app's rep number for this rep, if the app counted differently
-      (e.g. it missed rep 2, so your video rep 3 is the app's rep 2).
+    - app_rep (optional): blank for the same rep number, "missed" if the watch skipped it,
+      or the corresponding app rep number. Confirm the alignment if the counts differ.
     - Blank lines and lines starting with # are ignored.
 """
 from __future__ import annotations
@@ -38,7 +41,8 @@ import math
 import statistics
 import sys
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from itertools import groupby
+from typing import Iterable, Literal, Sequence
 
 # Rules of thumb for "good enough for training". Literature has no single agreed cut-off;
 # see Docs/calibration-howto.md for where these come from.
@@ -46,6 +50,7 @@ BIAS_GOOD = 0.05      # m/s, |mean error|
 LOA_GOOD = 0.10       # m/s, half-width of the 95% limits of agreement (1.96 x SD)
 SEE_GOOD = 0.10       # m/s, standard error of the estimate
 VL_GOOD = 5.0         # percentage points, velocity-loss disagreement per set
+TARGET_BUZZ_LIFTS = {"bench", "squat"}  # Exercise.hasVelocityTargetBuzz in VBTCore
 
 
 # ── Reference (video) side ──────────────────────────────────────────────────────
@@ -58,7 +63,7 @@ class VideoRep:
     start_frame: float
     end_frame: float
     travel_cm: float
-    app_rep: int | None = None
+    app_rep: int | Literal["missed"] | None = None
 
     @property
     def duration_s(self) -> float:
@@ -98,13 +103,22 @@ def parse_calibration(lines: Iterable[str]) -> list[VideoRep]:
     for line_no, raw in enumerate(reader, start=2):
         row = {(k or "").strip(): v for k, v in raw.items()}
         try:
-            s = int(row["set"]); r = int(row["rep"])
+            s, r = int(row["set"]), int(row["rep"])
+            if min(s, r) < 1:
+                raise ValueError("set and rep must be positive integers")
             fps, travel = _num(row.get("fps")), _num(row.get("travel_cm"))
             prev_fps, prev_travel = carry.get(s, (None, None))
             fps = fps if fps is not None else prev_fps
             travel = travel if travel is not None else prev_travel
             start, end = _num(row.get("start_frame")), _num(row.get("end_frame"))
-            app_rep = _num(row.get("app_rep"))
+            mapping = (row.get("app_rep") or "").strip().lower()
+            app_rep: int | Literal["missed"] | None = None
+            if mapping == "missed":
+                app_rep = "missed"
+            elif mapping:
+                if not mapping.isdecimal() or int(mapping) < 1:
+                    raise ValueError('app_rep must be blank, a positive integer, or "missed"')
+                app_rep = int(mapping)
         except (KeyError, ValueError) as e:
             raise ValueError(f"line {line_no}: {e}") from None
         if fps is None or travel is None or start is None or end is None:
@@ -114,7 +128,7 @@ def parse_calibration(lines: Iterable[str]) -> list[VideoRep]:
         if end <= start:
             raise ValueError(f"line {line_no}: end_frame must be after start_frame")
         carry[s] = (fps, travel)
-        reps.append(VideoRep(s, r, fps, start, end, travel, int(app_rep) if app_rep is not None else None))
+        reps.append(VideoRep(s, r, fps, start, end, travel, app_rep))
     return reps
 
 
@@ -127,6 +141,7 @@ class AppSet:
     weight_lb: float
     reps: int
     rep_mcvs: list[float]
+    exercise: str
 
 
 def parse_export(lines: Iterable[str], day: str, exercise: str | None = None) -> list[AppSet]:
@@ -140,12 +155,13 @@ def parse_export(lines: Iterable[str], day: str, exercise: str | None = None) ->
     for row in reader:
         if not row["date"].startswith(day) or row.get("manual", "false").strip() == "true":
             continue
-        if exercise is not None and (row.get("exercise") or "bench").strip() != exercise:
+        lift = (row.get("exercise") or "bench").strip()
+        if exercise is not None and lift != exercise:
             continue
         mcvs = [float(x) for x in row["rep_mcvs"].split(";") if x.strip()]
-        picked.append((row["date"], float(row["weight_lb"]), int(row["reps"]), mcvs))
+        picked.append((row["date"], float(row["weight_lb"]), int(row["reps"]), mcvs, lift))
     picked.sort(key=lambda p: p[0])  # ISO 8601 with the same offset sorts as text
-    return [AppSet(i, d, w, n, m) for i, (d, w, n, m) in enumerate(picked, start=1)]
+    return [AppSet(i, *row) for i, row in enumerate(picked, start=1)]
 
 
 # ── Matching and statistics ─────────────────────────────────────────────────────
@@ -168,26 +184,42 @@ class Pair:
         return 100.0 * self.error / self.reference
 
 
-def match(video: Sequence[VideoRep], app_sets: Sequence[AppSet]) -> tuple[list[Pair], list[str]]:
-    """Pairs each video rep with the app's rep of the same set and number."""
+@dataclass(frozen=True)
+class SetMatch:
+    app: AppSet
+    video_reps: list[VideoRep]
+    pairs: list[Pair]
+
+
+def match(video: Sequence[VideoRep], app_sets: Sequence[AppSet]) -> tuple[list[SetMatch], list[str]]:
+    """Match reps in order, using each video and watch rep at most once."""
     by_number = {s.number: s for s in app_sets}
-    pairs, warnings = [], []
-    for v in video:
-        app_set = by_number.get(v.set)
+    sets, warnings = [], []
+    ordered = sorted(video, key=lambda v: (v.set, v.rep))
+    for number, group in groupby(ordered, key=lambda v: v.set):
+        video_reps = list(group)
+        if len({v.rep for v in video_reps}) != len(video_reps):
+            raise ValueError(f"set {number}: duplicate video rep number")
+        app_set = by_number.get(number)
         if app_set is None:
-            warnings.append(f"set {v.set}: the app has no set {v.set} that day ({len(app_sets)} found)")
+            warnings.append(f"set {number}: the app has no set {number} that day ({len(app_sets)} found)")
             continue
-        n = v.app_rep or v.rep
-        if not 1 <= n <= len(app_set.rep_mcvs):
-            warnings.append(f"set {v.set} rep {v.rep}: the app recorded only {len(app_set.rep_mcvs)} reps")
-            continue
-        pairs.append(Pair(v.set, v.rep, n, v.mcv, app_set.rep_mcvs[n - 1], v.mcv_uncertainty()))
-    for s in {v.set for v in video}:
-        filmed = sum(1 for v in video if v.set == s)
-        if s in by_number and filmed != len(by_number[s].rep_mcvs):
-            warnings.append(f"set {s}: you filmed {filmed} reps, the app counted "
-                            f"{len(by_number[s].rep_mcvs)}; check the rep numbers line up")
-    return pairs, warnings
+        app_count = len(app_set.rep_mcvs)
+        if len(video_reps) != app_count and not any(v.app_rep is not None for v in video_reps):
+            raise ValueError(f"set {number}: video has {len(video_reps)} reps and the watch has {app_count}. "
+                             "Mark missed reps or confirm the mapping in app_rep before comparing.")
+        pairs = []
+        for v in video_reps:
+            if v.app_rep == "missed":
+                continue
+            n = v.rep if v.app_rep is None else v.app_rep
+            if not 1 <= n <= app_count:
+                raise ValueError(f"set {number} video rep {v.rep}: watch rep {n} is outside 1–{app_count}")
+            if pairs and n <= pairs[-1].app_rep:
+                raise ValueError(f"set {number} video rep {v.rep}: duplicate or out-of-order watch rep {n}")
+            pairs.append(Pair(number, v.rep, n, v.mcv, app_set.rep_mcvs[n - 1], v.mcv_uncertainty()))
+        sets.append(SetMatch(app_set, video_reps, pairs))
+    return sets, warnings
 
 
 @dataclass(frozen=True)
@@ -223,11 +255,10 @@ def agreement(pairs: Sequence[Pair]) -> Agreement:
     diff = [p.error for p in pairs]
     bias = statistics.fmean(diff)
     sd = statistics.stdev(diff)
-    try:
-        r = statistics.correlation(app, ref)
-    except statistics.StatisticsError:
-        r = float("nan")
     b, a = _slope(app, ref)
+    # Pearson r is the fitted slope in standard deviation units.
+    app_sd, ref_sd = statistics.stdev(app), statistics.stdev(ref)
+    r = max(-1.0, min(1.0, b * app_sd / ref_sd)) if app_sd and ref_sd else math.nan
     resid = [y - (a + b * x) for x, y in zip(app, ref)]
     see = math.sqrt(sum(e * e for e in resid) / (len(pairs) - 2))
     prop, _ = _slope([(x + y) / 2 for x, y in zip(app, ref)], diff)
@@ -244,18 +275,22 @@ def agreement(pairs: Sequence[Pair]) -> Agreement:
 
 def velocity_loss(mcvs: Sequence[float]) -> float:
     """Same definition as the app: drop from the fastest rep to the last, in %."""
-    best = max(mcvs)
-    return 100.0 * (best - mcvs[-1]) / best
+    return velocity_drop(max(mcvs), mcvs[-1])
 
 
-def velocity_loss_by_set(pairs: Sequence[Pair]) -> list[tuple[int, float, float]]:
-    """(set, reference VL %, app VL %) for sets with ≥ 2 matched reps."""
-    out = []
-    for s in sorted({p.set for p in pairs}):
-        ps = sorted((p for p in pairs if p.set == s), key=lambda p: p.rep)
-        if len(ps) >= 2:
-            out.append((s, velocity_loss([p.reference for p in ps]), velocity_loss([p.app for p in ps])))
-    return out
+def velocity_drop(best: float, current: float) -> float:
+    return max(0, (best - current) / best * 100) if best > 0 else 0
+
+
+def first_target_rep(mcvs: Sequence[float], threshold: float) -> int | None:
+    """First rep that crosses the live rule in VBTCore's SetVelocityTracker, numbered from 1."""
+    best = 0.0
+    for i, current in enumerate(mcvs):
+        best = max(best, current)
+        if i > 0 and velocity_drop(best, current) >= threshold:
+            if velocity_drop(best, (current + mcvs[i - 1]) / 2) >= threshold:
+                return i + 1
+    return None
 
 
 def verdict(a: Agreement) -> list[str]:
@@ -286,7 +321,36 @@ def _cmd_reference(args: argparse.Namespace) -> int:
     return 0
 
 
+def _target_result(matched: SetMatch, threshold: float) -> str:
+    video_index = first_target_rep([v.mcv for v in matched.video_reps], threshold)
+    watch_rep = first_target_rep(matched.app.rep_mcvs, threshold)
+    video_rep = matched.video_reps[video_index - 1].rep if video_index is not None else None
+    watch_video_rep = next((p.rep for p in matched.pairs if p.app_rep == watch_rep), None)
+    video = f"rep {video_rep}" if video_rep is not None else "no crossing"
+    watch = f"rep {watch_rep}" if watch_rep is not None else "no crossing"
+
+    if watch_rep is not None and watch_video_rep is None:
+        outcome = "watch crossed on an extra rep"
+    elif video_rep is None:
+        outcome = "neither crossed" if watch_rep is None else "watch only"
+    elif watch_video_rep is None:
+        outcome = "video only"
+    else:
+        delta = watch_video_rep - video_rep
+        if delta == 0:
+            outcome = "same rep"
+        else:
+            direction = "early" if delta < 0 else "late"
+            unit = "rep" if abs(delta) == 1 else "reps"
+            outcome = f"{abs(delta)} {unit} {direction}"
+    if watch_video_rep is not None and watch_video_rep != watch_rep:
+        watch += f" (video rep {watch_video_rep})"
+    return f"  set {matched.app.number}: video {video}, watch {watch} — {outcome}"
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
+    if args.threshold is not None and not 15 <= args.threshold <= 40:
+        raise ValueError("--threshold must be between 15 and 40 percent")
     with open(args.calibration, newline="") as f:
         video = parse_calibration(f)
     with open(args.export, newline="") as f:
@@ -299,9 +363,26 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     print(f"App sets on {args.date}:")
     for s in app_sets:
         print(f"  set {s.number}: {s.date[11:16]}  {s.weight_lb:g} lb  {len(s.rep_mcvs)} reps")
-    pairs, warnings = match(video, app_sets)
+    sets, warnings = match(video, app_sets)
+    pairs = [p for s in sets for p in s.pairs]
     for w in warnings:
         print(f"! {w}")
+    print("\nRep counts")
+    for matched in sets:
+        filmed = len(matched.video_reps)
+        recorded = len(matched.app.rep_mcvs)
+        paired = len(matched.pairs)
+        print(f"  set {matched.app.number}: {filmed} filmed, {recorded} watch, {paired} matched, "
+              f"{filmed - paired} missed, {recorded - paired} extra")
+
+    if args.threshold is not None:
+        print(f"\nTARGET HIT replay at {args.threshold:g}% (bench and squat)")
+        eligible = [s for s in sets if s.app.exercise in TARGET_BUZZ_LIFTS]
+        for matched in eligible:
+            print(_target_result(matched, args.threshold))
+        if not eligible:
+            print("  No matched bench or squat sets to replay.")
+
     print()
     print(f"{'set':>3} {'rep':>3} {'video':>7} {'±':>6} {'app':>7} {'error':>7} {'%':>6}")
     for p in pairs:
@@ -322,12 +403,14 @@ Summary ({a.n} reps, app minus video)
   App / video ratio        {a.mean_ratio:.3f}
   Proportional bias slope  {a.proportional_slope:+.3f}
 """)
-    vl = velocity_loss_by_set(pairs)
-    if vl:
-        print("Velocity loss per set (what the target buzz uses)")
-        for s, ref, app in vl:
+    loss_sets = [s for s in sets if len(s.video_reps) >= 2 and len(s.app.rep_mcvs) >= 2]
+    if loss_sets:
+        print("End-of-set velocity loss (fastest rep to last)")
+        for s in loss_sets:
+            ref = velocity_loss([v.mcv for v in s.video_reps])
+            app = velocity_loss(s.app.rep_mcvs)
             mark = "✓" if abs(app - ref) <= VL_GOOD else "✗"
-            print(f"  {mark} set {s}: video {ref:.1f}%  app {app:.1f}%  diff {app - ref:+.1f} pts")
+            print(f"  {mark} set {s.app.number}: video {ref:.1f}%  app {app:.1f}%  diff {app - ref:+.1f} pts")
         print()
     print("Rule-of-thumb check (see Docs/calibration-howto.md):")
     for line in verdict(a):
@@ -356,6 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmp_.add_argument("--date", required=True, help="day of the filmed sets, YYYY-MM-DD")
     cmp_.add_argument("--out", help="write matched pairs to this CSV")
     cmp_.add_argument("--exercise", help="only that lift's sets (e.g. bench, squat, ohp)")
+    cmp_.add_argument("--threshold", type=float, help="replay TARGET HIT at this percentage (15–40)")
     cmp_.set_defaults(func=_cmd_compare)
     args = parser.parse_args(argv)
     try:

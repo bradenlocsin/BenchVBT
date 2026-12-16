@@ -1,0 +1,20 @@
+# Repvel
+
+> Repvel is an Apple Watch app that estimates rep speed for velocity-based training. It is in development; the beta waitlist is open at https://repvel.app/#waitlist.
+
+- Estimates each rep's speed from Apple Watch motion sensors. It measures wrist movement, which can differ from bar speed.
+- Bench press is the main lift. A light tap counts each rep; a stronger tap means the set has slowed by a speed loss percentage the lifter chooses. Speed loss cues work on bench press and squat. Squat, deadlift, overhead press, lat pulldown, rows, T-bar rows and curls are in testing.
+- Compares first-rep speed at the same weight across sessions on iPhone.
+- Sets can be corrected: reps can be marked missed, failed, spotted or counted by mistake.
+- Requires Apple Watch with watchOS 26 or later and a paired iPhone with iOS 26 or later.
+- The tap can't predict a failed rep or tell a lifter whether another rep is safe. Repvel doesn't claim to match a bar-mounted encoder.
+
+## Pages
+
+- [Home](https://repvel.app/): what Repvel does, an illustrative bench simulation and FAQ
+- [Support](https://repvel.app/support): beta access, Apple Watch setup and recorded sets
+- [Privacy](https://repvel.app/privacy): training data, Apple Health permissions and the waitlist
+
+## Contact
+
+- Support: support@repvel.app

@@ -1,30 +1,43 @@
 import SwiftUI
 
-// Shared design system for the phone app. Every screen builds from these pieces so the
-// app reads as one product: grouped-background canvas, rounded "cards", big rounded
-// numerals, one accent colour, and velocity-zone colours for data.
-
+// Keep action colors, chart fills and text contrast separate. Set summaries use
+// the same palette as the exported card in either appearance.
 enum Theme {
-    /// Brand accent — an electric mint that reads as "speed".
-    static let accent = Color(red: 0.18, green: 0.86, blue: 0.62)
-    static let accentSecondary = Color(red: 0.10, green: 0.62, blue: 0.95)
-    static let accentGradient = LinearGradient(colors: [accent, accentSecondary],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing)
-    /// Velocity-loss target colour.
-    static let danger = Color(red: 1.00, green: 0.36, blue: 0.36)
-    static let warning = Color(red: 1.00, green: 0.72, blue: 0.20)
-    /// "Faster / improving".
-    static let positive = Color(red: 0.16, green: 0.78, blue: 0.45)
+    /// Bright mint is a fill. Text and icons use a darker variant on light backgrounds.
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
+                           blue: CGFloat(hex & 255) / 255, alpha: 1)
+        })
+    }
+    static let ink = Color(red: 0.025, green: 0.105, blue: 0.14)
+    static let mint = Color(red: 0.19, green: 0.88, blue: 0.67)
+    static let sky = Color(red: 0.34, green: 0.77, blue: 1)
+    static let night = Color(red: 0.031, green: 0.067, blue: 0.098)
+    static let mist = Color(red: 0.64, green: 0.73, blue: 0.78)
+    static let amber = Color(red: 1, green: 0.78, blue: 0.35)
+    static let accent = adaptive(0x007969, 0x31E1AF)
+    static let accentSecondary = adaptive(0x1267A6, 0x6AC9FF)
+    static let chartBlue = adaptive(0x44ACE3, 0x409AC6)
+    static let chartMint = adaptive(0x17C994, 0x30E0AC)
+    static let chartAmber = adaptive(0xFFAD36, 0xFFC759)
+    static let accentGradient = LinearGradient(colors: [mint, sky], startPoint: .leading, endPoint: .trailing)
+    static let danger = adaptive(0xAE2439, 0xFF8995)
+    static let warning = adaptive(0x8C5007, 0xFFC761)
+    static let positive = accent
 
-    static let canvas = Color(.systemGroupedBackground)
-    static let card = Color(.secondarySystemGroupedBackground)
-    static let cardInset = Color(.tertiarySystemGroupedBackground)
+    static let canvas = adaptive(0xF2F5F8, 0x060D13)
+    static let card = adaptive(0xFFFFFF, 0x111E28)
+    static let cardInset = adaptive(0xF0F5F7, 0x192B36)
+    static let muted = adaptive(0x516472, 0xA4BAC7)
+    static let line = adaptive(0x183941, 0xB8DDF7).opacity(0.115)
 
-    static let cornerRadius: CGFloat = 22
+    static let cornerRadius: CGFloat = 24
     static let innerCornerRadius: CGFloat = 14
     static let cardPadding: CGFloat = 16
     static let screenPadding: CGFloat = 16
-    static let sectionSpacing: CGFloat = 20
+    static let sectionSpacing: CGFloat = 16
 }
 
 // MARK: - Typography
@@ -38,7 +51,7 @@ extension Font {
     static let statNumber = Font.system(.title, design: .rounded, weight: .bold)
     static let statUnit = Font.system(.footnote, design: .rounded, weight: .semibold)
     /// Small all-caps label above a value.
-    static let eyebrow = Font.system(.caption2, weight: .semibold).width(.expanded)
+    static let eyebrow = Font.system(.caption2, design: .rounded, weight: .bold).width(.expanded)
 }
 
 /// A system font of a custom point size that still scales with Dynamic Type, tracking `textStyle`.
@@ -120,13 +133,6 @@ enum VelocityZone: String, CaseIterable, Identifiable {
     }
 }
 
-/// Colour for a velocity-loss %, relative to the user's threshold.
-func velocityLossColor(_ percent: Double, threshold: Double) -> Color {
-    if percent >= threshold { return Theme.danger }
-    if percent >= threshold * 0.6 { return Theme.warning }
-    return Theme.accent
-}
-
 // MARK: - Formatting
 
 enum Fmt {
@@ -160,7 +166,91 @@ enum Fmt {
 
 // MARK: - Components
 
-/// Rounded container used for every content block.
+/// A quiet two-tone wash behind a workout result. Shared with the 3× export.
+struct ReportBackground: View {
+    var body: some View {
+        ZStack {
+            Theme.night
+            RadialGradient(colors: [Theme.mint.opacity(0.15), .clear], center: .topTrailing,
+                           startRadius: 0, endRadius: 350)
+            RadialGradient(colors: [Theme.sky.opacity(0.08), .clear], center: .bottomLeading,
+                           startRadius: 0, endRadius: 320)
+        }
+    }
+}
+
+struct ReportCard<Content: View>: View {
+    var padding: CGFloat = 20
+    @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var appearance
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+        content
+            .foregroundStyle(.white)
+            .environment(\.colorScheme, .dark)
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { ReportBackground().clipShape(shape) }
+            .overlay { shape.strokeBorder(.white.opacity(appearance == .dark ? 0.12 : 0.04), lineWidth: 1) }
+            .shadow(color: Theme.ink.opacity(appearance == .dark ? 0 : 0.09), radius: 10, y: 5)
+    }
+}
+
+/// Weight and count are the headline. Units stay close to the numbers at every size.
+struct SetHeadline: View {
+    let weight: Double
+    let reps: Int
+    var size: CGFloat = 46
+
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+
+    var body: some View {
+        // One attributed line scales the two values together for fractional
+        // weights, longer sets and large type.
+        let number = Font.system(size: size * scale, weight: .bold, design: .rounded)
+        let unit = Font.system(size: 17 * scale, weight: .semibold, design: .rounded)
+        let load = Text(Fmt.weight(weight)).font(number).tracking(-1.2)
+        let count = Text("\(reps)").font(number).tracking(-1.2)
+        let pounds = Text("lb").font(unit).foregroundStyle(Theme.mist)
+        let repsUnit = Text(reps == 1 ? "rep" : "reps").font(unit).foregroundStyle(Theme.mist)
+        let times = Text("×").font(.system(size: 28 * scale, weight: .medium, design: .rounded)).foregroundStyle(Theme.mist)
+        Text("\(load) \(pounds)  \(times)  \(count) \(repsUnit)")
+            .font(unit).lineLimit(1).minimumScaleFactor(0.45)
+            .contentTransition(.numericText())
+            .accessibilityLabel("\(Fmt.weight(weight)) pounds, \(reps) completed")
+    }
+}
+
+/// The shared title treatment for workout summaries.
+struct ReportLabel: View {
+    let text: String
+    var color = Theme.mist
+
+    init(_ text: String, color: Color = Theme.mist) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text.uppercased()).font(.system(.caption, design: .rounded, weight: .bold))
+            .tracking(1.25).foregroundStyle(color)
+    }
+}
+
+struct BrandMark: View {
+    var body: some View {
+        Canvas { context, size in
+            for i in RepvelMark.colors.indices {
+                let c = RepvelMark.colors[i]
+                let fill = Color(red: c[0], green: c[1], blue: c[2])
+                context.fill(Path(RepvelMark.bar(i, in: CGRect(origin: .zero, size: size))), with: .color(fill))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+/// A standard surface for controls and supporting detail.
 struct Card<Content: View>: View {
     var padding: CGFloat = Theme.cardPadding
     @ViewBuilder var content: Content
@@ -170,6 +260,11 @@ struct Card<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .strokeBorder(Theme.line, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -189,7 +284,7 @@ struct StatTile: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title.uppercased())
                 .font(.eyebrow)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.muted)
                 .lineLimit(large ? 1 : nil)
                 .minimumScaleFactor(large ? 0.6 : 1)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -246,9 +341,9 @@ struct Pill: View {
         .font(.caption.weight(.semibold))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        // Blend toward the label colour so yellow/orange text stays legible in light mode.
-        .foregroundStyle(color.mix(with: Color(.label), by: 0.3))
-        .background(color.opacity(0.15), in: Capsule())
+        // The fill is much quieter than the label.
+        .foregroundStyle(color.mix(with: Color(.label), by: 0.10))
+        .background(color.opacity(0.1), in: Capsule())
     }
 }
 
@@ -262,7 +357,7 @@ struct EmptyStateView: View {
         VStack(spacing: 10) {
             Image(systemName: systemImage)
                 .scaledSystemFont(size: 40, weight: .semibold, relativeTo: .largeTitle)
-                .foregroundStyle(Theme.accentGradient)
+                .foregroundStyle(Theme.accent)
             Text(title).font(.headline)
             Text(message)
                 .font(.subheadline)

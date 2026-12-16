@@ -14,8 +14,7 @@ final class BenchSet {
     var weightLb: Double
     /// Reps done without help (see `spottedReps`).
     var reps: Int
-    /// Reps at the end of the set a spotter helped with. Their velocities stay at the end of
-    /// the rep arrays; they're left out of `reps`, PRs and 1RM estimates.
+    /// Assisted detections are never counted as unassisted completions.
     var spottedReps: Int = 0
     /// Mean concentric velocity per rep, m/s, in rep order.
     var repMCVs: [Double]
@@ -41,6 +40,10 @@ final class BenchSet {
     /// When the lift was last changed by hand (a curl marked one-arm, say); the newer edit wins
     /// when copies are merged (see `EditSync`). Added in v1.6; nil = never edited.
     var exerciseEditedAt: Date? = nil
+    /// Optional additions let existing 1.6 stores migrate in place.
+    var correctionData: Data?
+    var measurementData: Data?
+    var weightEditedAtSeconds: Double?
 
     init(uuid: UUID = UUID(), date: Date, weightLb: Double, reps: Int, repMCVs: [Double] = [],
          repPeakVelocities: [Double] = [], repDurations: [Double] = [], bestMCV: Double? = nil,
@@ -71,31 +74,30 @@ final class BenchSet {
         lastRepWasMaxEditedAt = r.lastRepWasMaxEditedAt
         spottedEditedAt = r.spottedEditedAt
         exerciseEditedAt = r.exerciseEditedAt
+        correctionData = r.edits.flatMap(SyncProtocol.encode)
+        measurementData = r.measurement.flatMap(SyncProtocol.encode)
+        weightEditedAtSeconds = r.weightEditedAtSeconds
     }
 
-    func update(from r: SetRecord) {
-        date = r.date; weightLb = r.weightLb
-        repMCVs = r.repMCVs; repPeakVelocities = r.repPeakVelocities; repDurations = r.repDurations
-        thresholdPercent = r.thresholdPercent; isManualEntry = r.isManualEntry
-        // Marking reps spotted changes these four together. A resent copy that hasn't seen a
-        // spotted edit made here must not undo it.
-        if EditSync.incomingWins(localEditedAt: spottedEditedAt, incomingEditedAt: r.spottedEditedAt) {
-            reps = r.reps; spottedReps = r.spottedReps
-            bestMCV = r.bestMCV; velocityLossPercent = r.velocityLossPercent
-            spottedEditedAt = r.spottedEditedAt
-        }
-        // A resent copy that hasn't seen a lift change made here must not undo it.
-        if EditSync.incomingWins(localEditedAt: exerciseEditedAt, incomingEditedAt: r.exerciseEditedAt) {
-            exerciseRaw = r.exercise.rawValue
-            exerciseEditedAt = r.exerciseEditedAt
-        }
-        // Not a plain overwrite: a resent copy (or one from an older build) must not undo an
-        // edit made here that it hasn't seen yet.
-        let merged = LastRepWasMaxSync.merge(local: lastRepWasMax, localEditedAt: lastRepWasMaxEditedAt,
-                                             incoming: r.lastRepWasMaxIfKnown,
-                                             incomingEditedAt: r.lastRepWasMaxEditedAt)
-        if merged.value != lastRepWasMax { lastRepWasMax = merged.value }
-        if merged.editedAt != lastRepWasMaxEditedAt { lastRepWasMaxEditedAt = merged.editedAt }
+    func update(from incoming: SetRecord) {
+        let r = record.merging(incoming)
+        weightLb = r.weightLb
+        weightEditedAtSeconds = r.weightEditedAtSeconds
+        repMCVs = r.repMCVs
+        repPeakVelocities = r.repPeakVelocities
+        repDurations = r.repDurations
+        thresholdPercent = r.thresholdPercent
+        reps = r.reps
+        spottedReps = r.spottedReps
+        bestMCV = r.bestMCV
+        velocityLossPercent = r.velocityLossPercent
+        spottedEditedAt = r.spottedEditedAt
+        exerciseRaw = r.exercise.rawValue
+        exerciseEditedAt = r.exerciseEditedAt
+        lastRepWasMax = r.lastRepWasMax
+        lastRepWasMaxEditedAt = r.lastRepWasMaxEditedAt
+        correctionData = r.edits.flatMap(SyncProtocol.encode)
+        if measurementData == nil { measurementData = r.measurement.flatMap(SyncProtocol.encode) }
     }
 
     /// The user changed the lift on this device (e.g. marked a curl as one-arm).
@@ -116,7 +118,10 @@ final class BenchSet {
                   velocityLossPercent: velocityLossPercent, thresholdPercent: thresholdPercent,
                   isManualEntry: isManualEntry, spottedReps: spottedReps, exercise: exercise,
                   lastRepWasMax: lastRepWasMax, lastRepWasMaxEditedAt: lastRepWasMaxEditedAt,
-                  spottedEditedAt: spottedEditedAt, exerciseEditedAt: exerciseEditedAt)
+                  spottedEditedAt: spottedEditedAt, exerciseEditedAt: exerciseEditedAt,
+                  edits: correctionData.flatMap { SyncProtocol.decode(RepCorrection.self, from: $0) },
+                  measurement: measurementData.flatMap { SyncProtocol.decode(SetMeasurement.self, from: $0) },
+                  weightEditedAtSeconds: weightEditedAtSeconds)
     }
 
     var exercise: Exercise { Exercise(stored: exerciseRaw) }
@@ -126,57 +131,55 @@ final class BenchSet {
     var isTestedMax: Bool { isManualEntry && reps == 1 && spottedReps == 0 && lastRepWasMax }
     var totalReps: Int { reps + spottedReps }
     /// MCVs of the clean reps only.
-    var cleanMCVs: [Double] { Array(repMCVs.prefix(reps)) }
-
-    /// Marks the last `count` reps as spotted (0 clears) and recomputes best/velocity loss.
-    /// The user marked (or cleared) spotted reps on this device.
-    func setSpotted(_ count: Int, at date: Date = .now) {
-        var r = record.markingSpotted(count)
-        r.spottedEditedAt = date
-        update(from: r)
-    }
+    var cleanMCVs: [Double] { record.cleanMCVs }
 
     /// "225 × 5" or "225 × 5 +1" when reps were spotted.
     var loadLabel: String {
-        "\(Int(weightLb)) × \(reps)" + (spottedReps > 0 ? " +\(spottedReps)" : "")
+        "\(LiftLoad.label(weightLb)) × \(reps)" + (spottedReps > 0 ? " +\(spottedReps)" : "")
     }
 }
 
 extension ModelContext {
-    /// Insert or update sets by `uuid`, skipping any deleted on this device (a late or
-    /// resent copy must not bring a deleted set back). Returns how many were applied.
+    /// Roll back failed transactions before SwiftData can autosave a half-applied edit.
+    @MainActor
+    func commitChanges() throws { try commitChanges(using: save) }
+
+    @MainActor
+    func commitChanges(using write: () throws -> Void) throws {
+        do { try write() } catch { rollback(); throw error }
+    }
+
+    /// Return only first-time inserts so delivery retries cannot celebrate a second time.
     @MainActor
     @discardableResult
-    func upsert(_ incoming: [SetRecord]) -> Int {
+    func upsert(_ incoming: [SetRecord]) throws -> [BenchSet] {
         let records = TombstoneStore.current.filter(incoming)
-        guard !records.isEmpty else { return 0 }
-        let existing = (try? fetch(FetchDescriptor<BenchSet>())) ?? []
+        guard !records.isEmpty else { return [] }
+        let existing = try fetch(FetchDescriptor<BenchSet>())
         var byID = Dictionary(existing.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
+        var added: [BenchSet] = []
         for r in records {
             if let s = byID[r.id] {
-                s.update(from: r)
+                if s.record != r { s.update(from: r) }
             } else {
                 let s = BenchSet(record: r)
                 insert(s)
                 byID[r.id] = s
+                added.append(s)
             }
         }
-        try? save()
-        return records.count
+        try commitChanges()
+        return added
     }
 
-    /// Deletes sets by `uuid` and remembers them as deleted (see `upsert`). `dates` are when
-    /// the other device deleted them (same order), if it said; a deletion already remembered
-    /// keeps its first date so it can still age out.
     @MainActor
-    func deleteSets(withIDs ids: [UUID], deletedAt dates: [Date]? = nil) {
+    func deleteSets(withIDs ids: [UUID], deletedAt dates: [Date]? = nil) throws {
         guard !ids.isEmpty else { return }
-        TombstoneStore.record(ids, dates: dates)
         let wanted = Set(ids)
-        for s in (try? fetch(FetchDescriptor<BenchSet>())) ?? [] where wanted.contains(s.uuid) {
-            delete(s)
-        }
-        try? save()
+        for s in try fetch(FetchDescriptor<BenchSet>()) where wanted.contains(s.uuid) { delete(s) }
+        try commitChanges()
+        TombstoneStore.record(ids, dates: dates)
+        for id in ids { TraceStore.remove(id) }
     }
 }
 
@@ -191,4 +194,7 @@ enum SettingsKeys {
     /// The threshold value last sent or received, to avoid echoing a received value back.
     static let thresholdSynced = "setup.velocityLossThreshold.synced"
     static let debugDump = "debug.dumpEnabled"
+    static let traceBuffer = "diagnostics.traceBuffer"
+    static let pendingSet = "workout.pendingSet"
+    static let benchMVT = "analysis.mvt"
 }

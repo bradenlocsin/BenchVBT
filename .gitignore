@@ -15,3 +15,7 @@ Docs/research/
 Docs/marketing/
 Docs/course.html
 __pycache__/
+
+# Machine-local AI checkpoints and personal status line
+.repvel/
+.claude/settings.local.json

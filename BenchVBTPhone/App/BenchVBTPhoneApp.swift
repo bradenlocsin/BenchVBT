@@ -7,11 +7,17 @@ struct BenchVBTPhoneApp: App {
     private let storeError: String?
 
     init() {
+        #if DEBUG
+        if DemoData.isRequested {
+            // A broken demo should fail its test, never fall back to a real workout store.
+            container = try! DemoData.makeContainer()
+            storeError = nil
+            return
+        }
+        #endif
         (container, storeError) = DataStore.open(BenchSet.self, BodyWeightEntry.self)
         guard storeError == nil else { return }
-        DemoData.loadIfRequested(into: container.mainContext)
         PhoneSync.shared.activate(container: container)
-        OneArmBackfill.runIfNeeded(in: container.mainContext)
     }
 
     var body: some Scene {
@@ -21,6 +27,7 @@ struct BenchVBTPhoneApp: App {
             } else {
                 RootTabView()
                     .environment(PhoneSync.shared)
+                    .defaultAppStorage(DemoData.defaults)
                     .tint(Theme.accent)
             }
         }
@@ -61,9 +68,13 @@ struct RootTabView: View {
                 SettingsView()
             }
         }
+        .modifier(CelebrationOverlay())
         .whatsNewOnUpdate()
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { LockScreenActivity.shared.appBecameActive() }
+            if phase == .active, !DemoData.isRequested {
+                PhoneSync.shared.retrySync()
+                LockScreenActivity.shared.appBecameActive()
+            }
         }
     }
 }

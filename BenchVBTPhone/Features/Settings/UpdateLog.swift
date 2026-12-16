@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// One shipped version of the app and what changed in it. Newest first in `UpdateLog.releases`.
@@ -48,6 +49,18 @@ struct AppRelease: Identifiable {
 enum UpdateLog {
     /// Add a new entry at the top for every version bump (MARKETING_VERSION in project.yml).
     static let releases: [AppRelease] = [
+        AppRelease(version: "1.7.1", changes: [
+            .init(kind: .new, text: "Drag your share card to tilt it. Let go to bring it back to center."),
+            .init(kind: .improved, text: "Story images now center the set report with room for captions and controls."),
+            .init(kind: .improved, text: "Look for the three rising bars on your iPhone and Apple Watch.")
+        ]),
+        AppRelease(version: "1.7", changes: [
+            .init(kind: .new, text: "Welcome to Repvel. Your sets, settings and watch pairing carry over."),
+            .init(kind: .new, text: "Fix a missed rep, failed attempt, extra detection or spotted rep on either device. Your measured speeds are preserved."),
+            .init(kind: .improved, text: "Compare the first rep with your previous day at the same weight. Tap a weight to enter it directly."),
+            .init(kind: .new, text: "Celebrate personal records, share a set card or explore a sample workout from Settings."),
+            .init(kind: .fixed, text: "History remembers when you reached your speed-loss target. Sensor fallback keeps earlier reps and an interrupted save can be retried.")
+        ]),
         AppRelease(version: "1.6", changes: [
             .init(kind: .new, text: "Curls can be logged as one arm or both arms. Pick it with the new switch under the lift on your watch or the Today screen. One-arm curls get their own 1RM, PRs and trends, so they don't drag down your two-arm numbers, and each remembers its own weight. Enter the weight one arm moved."),
             .init(kind: .new, text: "Logged a curl set the wrong way? Open it in History and flip \"One arm at a time\"."),
@@ -109,7 +122,7 @@ enum UpdateLog {
             .init(kind: .new, text: "Start a set and follow it live from your iPhone."),
         ]),
         AppRelease(version: "1.0", changes: [
-            .init(kind: .new, text: "Rep-by-rep bar speed on Apple Watch, with a RACK IT buzz when your set slows past your threshold."),
+            .init(kind: .new, text: "Rep-by-rep bar speed on Apple Watch, with a speed-loss buzz when your set slows past your threshold."),
         ]),
     ]
 
@@ -208,17 +221,29 @@ extension View {
 private struct WhatsNewModifier: ViewModifier {
     @AppStorage(UpdateLog.lastSeenKey) private var lastSeen = ""
     @State private var release: AppRelease?
+    @State private var welcome = false
+    @Environment(\.modelContext) private var context
 
     func body(content: Content) -> some View {
         content
             .onAppear {
                 let current = UpdateLog.currentVersion
+                #if DEBUG
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-tab") || (DemoData.isRequested &&
+                    !args.contains("-firstLaunch") && !args.contains("-upgrade") && !args.contains("-repeatLaunch")) { return }
+                #endif
                 guard lastSeen != current else { return }
-                // Also shown when the key is empty: today that's testers updating from 1.1,
-                // which had no log.
-                let isScreenshotRun = ProcessInfo.processInfo.arguments.contains("-tab")
-                if !isScreenshotRun, let r = UpdateLog.current { release = r }
-                lastSeen = current
+                let hasHistory = ((try? context.fetchCount(FetchDescriptor<BenchSet>())) ?? 0) > 0
+                if lastSeen.isEmpty && !hasHistory {
+                    welcome = true
+                } else {
+                    release = UpdateLog.current
+                    lastSeen = current
+                }
+            }
+            .fullScreenCover(isPresented: $welcome, onDismiss: { lastSeen = UpdateLog.currentVersion }) {
+                WelcomeView()
             }
             .sheet(item: $release) { WhatsNewSheet(release: $0) }
     }

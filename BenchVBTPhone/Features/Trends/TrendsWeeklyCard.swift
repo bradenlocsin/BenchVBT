@@ -16,7 +16,6 @@ struct TrendsWeeklyCard: View {
     let cutoff: Date?
     let range: TrendsRange
 
-    @AppStorage(PhoneSettingsKeys.threshold) private var threshold: Double = 20
 
     var body: some View {
         let weeks = buckets
@@ -32,13 +31,13 @@ struct TrendsWeeklyCard: View {
                                  subtitle: "Total weight moved per week (weight × reps).",
                                  systemImage: "chart.bar.fill")
 
-                HStack(alignment: .top, spacing: 12) {
+                AdaptiveStack(alignment: .top, spacing: 12) {
                     StatTile(title: "This week", value: Self.short(thisWeek?.volume ?? 0), unit: "lb",
                              caption: "\(thisWeek?.sets ?? 0) sets · \(thisWeek?.reps ?? 0) reps")
                     StatTile(title: "Weekly avg", value: Self.short(avg), unit: "lb", caption: range.phrase)
-                    StatTile(title: "Avg VL", value: Fmt.percent(avgLoss),
-                             caption: "threshold \(Int(threshold))%",
-                             tint: avgLoss.map { velocityLossColor($0, threshold: threshold) } ?? .primary)
+                    StatTile(title: "Avg loss", value: Fmt.percent(avgLoss),
+                             caption: "Final speed",
+                             tint: Theme.accentSecondary)
                 }
 
                 if weeks.isEmpty {

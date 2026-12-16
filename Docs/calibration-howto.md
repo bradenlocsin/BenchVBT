@@ -2,13 +2,14 @@
 
 BenchVBT has not yet been compared against a reference for m/s. This page shows you how to make that comparison with a phone, a tape measure and `scripts/calibrate.py`. You don't need any extra hardware.
 
-**How it works:** the video gives a reference speed for each rep, worked out as bar travel ÷ time from the bottom to lockout. The script lines those reps up with the app's CSV export and tells you how far apart the two are.
+The video gives a reference speed for each rep from bar travel ÷ time from the bottom to lockout. The script compares those speeds with the app's CSV export and can replay the TARGET HIT rule on both sequences. It runs with macOS's Python 3.9 and newer Python versions.
 
 ## 1. Film
 - **Phone:** use a tripod, side-on to the bench, 2–3 m away, in landscape. Put the lens at bar height, about halfway between the chest and lockout.
 - **Settings:** Slo-mo at **240 fps** (120 works, with twice the timing error). Tap and hold on the bar to lock focus and exposure. Use good light, because dim slo-mo blurs.
 - **Framing:** the end of the bar (or the plate's center) stays in frame for the whole rep. One set per clip is easiest.
 - **Watch:** wear it in the same place every set (snug, above the wrist bone). Turn on Settings ▸ Record debug dump if you also want the raw sensor data.
+- For a TARGET HIT check, record the target percentage and keep it constant for the sets you compare. After each set, note the first rep where you felt the target buzz or saw **TARGET HIT**, or record that it never appeared.
 - **Getting the clip to the Mac:** use AirDrop with **Options ▸ All Photos Data** turned on. Then check the frame rate: in QuickTime, open Window ▸ Show Movie Inspector and look at FPS. If it says 30, the slow-motion has been baked in, so export it again.
 
 ## 2. Measure the bar's travel once
@@ -25,23 +26,28 @@ BenchVBT has not yet been compared against a reference for m/s. This page shows 
 - **Picking error:** being one frame off at each end is normal. At 240 fps that's about ±2% on a 0.4 s rep and ±1% on a 1 s rep. The script shows this as the `±` column. If the app's error is smaller than `±`, the video can't tell the two apart.
 
 ## 4. Write the CSV
-Write one row per rep. `fps` and `travel_cm` carry down, so you only write them on a set's first row.
+Write one row per filmed rep, including reps the watch missed. Film the whole set so the replay includes every rep. `fps` and `travel_cm` carry down from the set's first row.
 
 ```
 set,rep,fps,start_frame,end_frame,travel_cm,app_rep
 1,1,240,1180,1274,41.5,
-1,2,,1650,1749,,
-1,3,,2120,2228,,
+1,2,,1650,1749,,missed
+1,3,,2120,2228,,2
 2,1,240,840,951,41.5,
 ```
 
 - **set:** the set's position among the sets the watch recorded **that day** (1 = the first one). Warm-ups the watch recorded count too. The script prints each set's time, weight and reps so you can check you have the right one.
-- **app_rep:** only fill this in if the app miscounted. For example, if the app missed your rep 2, your rep 3 is the app's rep 2.
+- Leave `app_rep` blank when the video and watch rep numbers are the same. Enter `missed` when the watch skipped a filmed rep, and use the watch's rep number for any shifted matches. In the example, the watch skipped video rep 2, so video rep 3 maps to watch rep 2.
+- If the watch counted an extra rep, leave that **watch number** unassigned. When the counts differ, enter `missed` or at least one explicit watch rep number to confirm you checked the alignment. For an extra rep at the end, explicitly map the last filmed rep to its watch rep number. The tool rejects duplicate or out-of-order watch mappings.
+- Check the alignment even when the totals agree. One extra rep can cancel out one missed rep in the count.
+- If the watch missed an entire set, log that separately. Set numbers come from saved watch sets, so check the time and weight before matching later sets.
 
 Then export from the app (Settings ▸ Export CSV) and run:
 ```
-python3 scripts/calibrate.py compare calibration.csv BenchVBT-sets-YYYY-MM-DD.csv --date YYYY-MM-DD
+python3 scripts/calibrate.py compare calibration.csv BenchVBT-sets-YYYY-MM-DD.csv --date YYYY-MM-DD --threshold 20
 ```
+Use the target percentage you recorded in place of `20`. Omit `--threshold` for a speed and rep-count comparison. If the day includes several lifts, `--exercise bench` limits the report and numbers sets among bench sets only.
+
 Keep videos and CSVs out of the repo. `debug-dumps/` is ignored, so it's a good place for them.
 
 ## 5. How many sets and reps
@@ -59,7 +65,10 @@ Keep videos and CSVs out of the repo. `debug-dumps/` is ignored, so it's a good 
 | **Bland-Altman limits** | Bias ± 1.96 SD. About 95% of single reps should land within this range of the video |
 | **SEE** | Error left over after the best straight-line fit. Small SEE with a big bias means a single correction would fix it |
 | **Proportional slope** | Near 0 means the error is the same at every speed. Far from 0 means it grows or shrinks with speed |
-| **Velocity-loss diff** | What the target buzz actually uses. If the app reads, say, 8% high on every rep, this still matches |
+| **End-of-set velocity-loss diff** | Difference in the drop from the fastest rep to the last. Each side uses its entire sequence, including missed or extra detections |
+| **TARGET HIT replay** | First crossing for video and watch. Both the current rep and the average of the last two must be down by the target percentage from the fastest rep so far |
+
+Read the replay alongside your notes about the actual haptic. The replay uses rounded speeds from the saved export, which can include reps the watch only detected when you ended the set. A result of “1 rep late” means the first watch crossing maps to a filmed rep one later than the video crossing.
 
 **What counts as "good enough":** there's no single agreed cut-off, so these are rules of thumb.
 - **Under 0.05 m/s:** one validation study treated an error of 0.1 m/s as negligible for training, and discussed 0.05 m/s for mean velocity [1].

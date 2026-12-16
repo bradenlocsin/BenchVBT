@@ -6,6 +6,9 @@ struct HistoryView: View {
     @Query(sort: \BenchSet.date, order: .reverse) private var sets: [BenchSet]
     @Environment(\.modelContext) private var context
 
+    @State private var lift: Exercise?
+    @State private var errorMessage: String?
+
     private struct DayGroup: Identifiable {
         let day: Date
         let sets: [BenchSet]
@@ -14,7 +17,7 @@ struct HistoryView: View {
 
     private var groups: [DayGroup] {
         let cal = Calendar.current
-        return Dictionary(grouping: sets) { cal.startOfDay(for: $0.date) }
+        return Dictionary(grouping: sets.filter { lift == nil || $0.exercise == lift }) { cal.startOfDay(for: $0.date) }
             .map { DayGroup(day: $0.key, sets: $0.value.sorted { $0.date > $1.date }) }
             .sorted { $0.day > $1.day }
     }
@@ -27,6 +30,10 @@ struct HistoryView: View {
                 Label("Weight Tracker", systemImage: "chart.line.uptrend.xyaxis")
             }
 
+            Picker("Lift", selection: $lift) {
+                Text("All lifts").tag(nil as Exercise?)
+                ForEach(Exercise.allCases) { e in Text(e.shortName).tag(Optional(e)) }
+            }
             ForEach(groups) { group in
                 Section(group.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) {
                     ForEach(group.sets) { set in
@@ -39,15 +46,19 @@ struct HistoryView: View {
                     .onDelete { offsets in
                         let doomed = offsets.map { group.sets[$0] }
                         let ids = doomed.map(\.uuid)
-                        WatchSync.shared.sendDeletion(ids)
-                        doomed.forEach(context.delete)
-                        try? context.save()
-                        SetSession.shared.setsDeleted(ids)
+                        do {
+                            try context.deleteSets(withIDs: ids)
+                            WatchSync.shared.sendDeletion(ids)
+                            SetSession.shared.setsDeleted(ids)
+                        } catch { errorMessage = error.localizedDescription }
                     }
                 }
             }
         }
         .navigationTitle("History")
+        .alert("Couldn’t delete set", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("OK") { errorMessage = nil }
+        } message: { Text(errorMessage ?? "") }
         .overlay {
             if sets.isEmpty {
                 ContentUnavailableView("No sets yet", systemImage: "dumbbell")
@@ -63,11 +74,12 @@ struct SetRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(set.loadLabel)
                 .font(.headline.monospacedDigit())
+            if !set.record.outcomeSummary.isEmpty { Text(set.record.outcomeSummary).font(.caption2).foregroundStyle(.orange) }
             if set.exercise != .benchPress {
                 Text(set.exercise.name).font(.caption2.weight(.semibold)).foregroundStyle(.green)
             }
             if let best = set.bestMCV {
-                Text(String(format: "best %.2f · VL %.0f%%", best, set.velocityLossPercent ?? 0))
+                Text(String(format: "Best %.2f m/s", best) + (set.velocityLossPercent.map { String(format: " · −%.0f%%", $0) } ?? ""))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             } else if set.isManualEntry {
@@ -81,33 +93,33 @@ struct SetRow: View {
 
 struct SetDetailView: View {
     let set: BenchSet
-    @Environment(\.modelContext) private var context
+    @State private var correcting = false
 
     var body: some View {
         List {
             Section {
                 LabeledContent("Lift", value: set.exercise.name)
                 LabeledContent("Date", value: set.date.formatted(date: .abbreviated, time: .shortened))
-                if let best = set.bestMCV { LabeledContent("Best MCV", value: String(format: "%.2f m/s", best)) }
+                if let best = set.bestMCV { LabeledContent("Best speed", value: String(format: "%.2f m/s", best)) }
                 if let vl = set.velocityLossPercent { LabeledContent("Velocity loss", value: String(format: "%.0f%%", vl)) }
-                if let th = set.thresholdPercent { LabeledContent("Threshold", value: String(format: "%.0f%%", th)) }
-            }
-            Section {
-                Stepper(value: Binding(get: { set.spottedReps }, set: { n in
-                    set.setSpotted(n)
-                    try? context.save()
-                    WatchSync.shared.send([set])
-                }), in: 0...set.totalReps) {
-                    LabeledContent("Spotted", value: "\(set.spottedReps)")
+                if let description = set.record.targetDescription { Text(description) }
+                if !set.record.outcomeSummary.isEmpty { Text(set.record.outcomeSummary).foregroundStyle(.orange) }
+                Text(set.record.completionSummary).font(.caption2)
+                Button("Fix set") { correcting = true }
+                if SetSession.shared.availableTraceID == set.uuid {
+                    Button("Keep trace on iPhone") {
+                        do { try SetSession.shared.keepTrace(for: set) }
+                        catch { SetSession.shared.syncIssue = error.localizedDescription }
+                    }
                 }
-            } footer: {
-                Text("Reps your spotter helped with. Not counted toward PRs.")
             }
             if !set.repMCVs.isEmpty {
-                Section("Reps · MCV / peak / time") {
+                Section("Reps · Speed / peak / time") {
                     ForEach(Array(set.repMCVs.enumerated()), id: \.offset) { i, mcv in
                         HStack {
-                            Text(i < set.reps ? "\(i + 1)" : "S").foregroundStyle(i < set.reps ? .secondary : Color.orange)
+                            let outcome = set.record.correction.outcomes[i]
+                            Text(outcome == .completed ? "\(i + 1)" : outcome.label)
+                                .foregroundStyle(outcome == .completed ? Color.secondary : .orange)
                             Spacer()
                             Text(String(format: "%.2f", mcv)).bold()
                             Text(String(format: "%.2f", value(set.repPeakVelocities, i)))
@@ -121,6 +133,7 @@ struct SetDetailView: View {
             }
         }
         .navigationTitle(set.loadLabel)
+        .sheet(isPresented: $correcting) { FixSetSheet(set: set) }
     }
 
     private func value(_ a: [Double], _ i: Int) -> Double { i < a.count ? a[i] : 0 }

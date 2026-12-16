@@ -1,53 +1,33 @@
-# BenchVBT
+# Repvel
 
-**Velocity-based training on your Apple Watch.** BenchVBT measures bar speed on every rep from
-the watch on your wrist and buzzes when your set hits its velocity-loss target. No extra hardware, no
-phone on a tripod.
+**Feel when your bench slows down. See how the same weight moves next time.**
 
-**Status: sideloaded, not on the App Store yet.** You build and install it yourself with
-Xcode and a free Apple ID (see [First-time setup](#first-time-setup)).
+Repvel estimates speed from wrist motion on Apple Watch. A short tap marks a counted rep. A stronger pattern signals a chosen speed loss on bench and squat (beta). Other lifts show speed only. A speed cue cannot predict a failed rep or tell the lifter when it is safe to continue.
+
+**Release 1.7.1, build 10** is a local build. See [First-time setup](#first-time-setup) and [the verification checklist](Docs/repvel-1.7.md). The Xcode targets, bundle identifiers and SwiftData model retain their original BenchVBT names so an upgrade can open existing history.
 
 ### What it does
-- **On the watch:**
-  - Live rep count and mean concentric velocity (m/s) per rep, with a haptic tap after each rep.
-  - A strong **TARGET HIT** buzz when bar speed drops past your velocity-loss target (default
-    20%, adjustable 15–40%). It's a fatigue target, not a failure warning: at 20% you usually
-    have reps left. On for bench and squat; other lifts show speed only for now.
-  - Weight picked with the Digital Crown; sets saved on the watch.
-- **On the iPhone companion:**
-  - **Today:** start a set on the watch from your phone, and see the set mirrored live.
-  - **History:** sets by day with per-rep detail, manual entries, and spotted reps kept out of
-    your PRs.
-  - **Trends:** load–velocity profile, estimated 1RM, per-weight rep PRs and first-rep speed,
-    and weekly volume.
-  - **Body:** body-weight log.
-  - **Settings:** threshold synced to the watch, CSV export.
 
-### Lift status (honest version)
-| Lift | Status | Evidence |
+- **Watch** records sets locally. Turn the Digital Crown or tap the load for direct entry. Use **Fix last set** or History to correct a detection.
+- **Today** starts a set on a paired watch with Repvel installed. It shows the live count, the most recent set and a comparison with the first matching set on the last day you used that weight.
+- **History** filters by lift, load or logging method. Add a manual set or tested max, correct attempts and drag a share card to tilt it. Export creates a still 1080 × 1920 PNG with the report centered clear of Story controls.
+- **Trends** compares first-rep speeds and volume for each lift, with a load–velocity profile and estimated 1RM when there is enough evidence.
+- **Body** logs body weight. Health access for body weight is separate from workout access.
+- **Settings** includes practice, the setup guide, the synced loss target, CSV export and optional traces. Practice leaves history, Health and the watch untouched.
+
+### Lift status
+
+| Lift | Status | Evidence in the repository |
 |---|---|---|
-| Bench press | **Tested on real sets** | 4 recorded sets (24 reps, one lifter): every rep counted, and slow reps read slow. These recordings are regression tests in `Packages/VBTCore/Tests`. Bar-speed (m/s) accuracy has **not** yet been compared against a reference device (see [Calibration protocol](#calibration-protocol-slo-mo-video)) |
-| Squat, overhead press, deadlift, lat pulldown | **Beta** | Synthetic motion traces only; not yet tested on real lifts |
-| Curl (preacher / EZ bar) | **Prototype** | Gyroscope-based elbow-angle tracking; synthetic traces only |
+| Bench press | Main lift | Five recorded regression fixtures with 34 labeled reps |
+| Overhead press | Beta | Three recordings, including a held lockout |
+| Lat pulldown | Beta | Two recordings |
+| Curl and one-arm curl | Beta | Three curl recordings, plus synthetic gyro tests |
+| Squat, deadlift, row, T-bar row, triceps pushdown | Beta | Synthetic motion coverage. Squat cue still needs dedicated field checks |
 
-Requires an Apple Watch that runs watchOS 26, plus an iPhone for the companion app. The app
-uses Apple's 800 Hz motion stream where the watch supports it (Apple names Series 8 and Ultra),
-and falls back to 100 Hz otherwise. It was developed and tested on an Apple Watch Ultra (1st gen).
-
----
+The 13 recordings are regression cases. Independent speed accuracy and perceived haptic timing still require comparisons with a reference. Detection uses device motion at a nominal 200 Hz, with a 100 Hz fallback. The 800 Hz accelerometer is optional for full watch debug dumps.
 
 ## Overview
-
-Velocity-based training on Apple Watch for bench press, squat, overhead press, deadlift, lat
-pulldown and curls (see [Lifts](#lifts) for how far each one is tested). The wrist moves with
-the bar, so wrist vertical velocity ≈ bar velocity. The watch counts reps, shows mean concentric
-velocity (MCV) per rep, and buzzes hard when velocity drops past your target.
-
-A companion **iPhone app** receives every set from the watch and presents it: Today
-(session summary, rep-by-rep velocity chart), History (by day, set detail, manual sets),
-Trends (estimated 1RM from your load–velocity profile, a weight tracker for any weight you
-pick, weekly volume)
-and Settings (threshold synced to the watch, CSV export).
 
 - Standalone watchOS app, deployment target **watchOS 26.0**, `$(ARCHS_STANDARD)` (includes
   `arm64_32` for the S8 in an Ultra 1).
@@ -65,13 +45,11 @@ Packages/VBTCore/        pure math: rep detector, velocity loss, load–velocity
 Shared/                  SwiftData model used by both apps
 BenchVBT/                the watch app (SwiftUI, SwiftData, HealthKit, CoreMotion, WatchConnectivity)
 BenchVBTPhone/           the iPhone app (SwiftUI, Swift Charts, SwiftData, WatchConnectivity)
-Design/                  app icon (make-icon.swift renders it)
+Design/                  phone and watch icons generated from the shared RepvelMark geometry
 ```
 
 Bundle IDs: iPhone `$(BENCHVBT_BUNDLE_ID)`, watch `$(BENCHVBT_BUNDLE_ID).watchkitapp`.
-Sets sync watch → phone with `transferUserInfo` (queued, works when the phone app is closed);
-deletions sync both ways, and the phone's velocity-loss threshold is pushed to the watch.
-In the simulator, launch the iPhone app with `-demo` to load ~7 weeks of sample data.
+Sets and corrections sync both ways. The last saved revision is queued if connectivity is unavailable. Deletions use tombstones. In a Debug build, launch with `-demo` to use an independent in-memory example store. It never clears the on-device store.
 
 ## First-time setup
 
@@ -121,26 +99,13 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 
 ## Using it
 
-- **Setup page:** turn the Digital Crown to set the weight (5 lb steps; each lift remembers its own
-  weight, starting from a per-lift default such as 225 for bench or 95 for overhead press), then
-  **Start Set**. The first Start Set begins a Traditional Strength Training workout. It keeps
-  running between sets (rest included) until **End Workout**, which saves it to Health.
-- **Hold still for a moment after unracking** before the first rep. The detector learns the
-  accelerometer's bias while you're still.
-- **Live screen:** rep count, last rep MCV, % below the best rep of this set. Each rep gets a
-  rising double tap (`.directionUp`). When a rep is ≥ threshold below the best rep *and* the last two reps average ≥ threshold
-  below it (so one misread rep can't trigger it), the watch plays `.failure` + `.stop` (tripled
-  the first time) and the screen turns red: **TARGET HIT**. Bench and squat only.
-- **End Set** saves date, weight, reps, per-rep MCV / peak / duration, best MCV and velocity
-  loss (last rep vs best).
-- **History** (swipe down): sets grouped by day; tap a set for per-rep numbers.
-  **Weight Tracker** lists every bench set at one weight (the one you've done most, or any
-  you pick) with reps, best MCV and first-rep MCV, plus the change in first-rep MCV vs the
-  previous set at that weight and a chart. (On the phone,
-  Trends ▸ **Weight tracker** does the same for any lift and any weight you pick.) Faster first reps at the same weight =
-  progress even when reps plateau. Sets logged by hand (History ▸ +) count toward rep PRs too,
-  so you can add lifts from before you installed the app.
-- **Settings** (swipe down again): target 15–40%, debug dump toggle.
+1. Choose a lift and weight, then tap **Start Set** on the watch or **Start on Apple Watch** on Today. The first set starts a strength workout. The watch keeps the workout running through rests.
+2. Follow the lift-specific setup cue. Bench starts from a still hold at lockout. Overhead press starts at the shoulders.
+3. The display shows the count, last speed, and loss from the fastest rep. At the default 20% setting, both the latest rep and the average of the latest two must be at least 20% below the running best to reach the target. The first qualifying rep remains recorded even if the final rep speeds up.
+4. **End Set** reconciles queued and end-only detections. A zero count offers review. An interrupted save offers **Retry Save**. The original measured speeds, peaks, durations, target event, haptic request, sensor sources and timing remain attached to the set.
+5. Use **Fix last set** on the watch or **Fix set** in History. Reclassify detections as completed, spotted, failed or extra. Add missing repetitions without inventing speeds. Only unassisted completions count toward volume and records. An unknown missing position hides first speed and final loss. Older sets with a saved threshold can show an estimated crossing.
+6. Use **End Workout** on the watch when done. The Lock Screen × dismisses just the card.
+7. For troubleshooting, turn on **Buffer last set** on the watch before lifting. Before the next set, tap **Keep trace on iPhone** on the watch or open the saved set on iPhone and choose **Report a problem → Keep trace from Watch**. In Settings on iPhone, add notes, share one JSON file or delete the trace. Up to five kept traces expire after seven days. **Record debug dump** is independent and keeps up to ten folders for the Mac pull script.
 
 ## How detection works
 
@@ -152,8 +117,8 @@ Keep the bundle ID stable (it's saved in `Config/Local.xcconfig`).
 2. **Bias:** while you're still, an EMA estimates the residual accelerometer bias. It's frozen
    from ~0.3 s *before* motion onset, so the start of a rep can't leak into it.
 3. **Segmentation:** a 5 Hz causal low-pass flags "quiet" samples. A movement segment ends
-   when you've been quiet ≥ 0.2 s and the running velocity estimate is < 0.12 m/s (normally a
-   lockout pause), or quiet ≥ 1.5 s regardless.
+   when you've been quiet ≥ 0.3 s and the running velocity estimate is < 0.25 m/s (normally a
+   lockout pause), or quiet ≥ 2 s regardless.
 4. **Per segment (offline, zero-phase 15 Hz filter):** integrate → velocity, detrend so
    v = 0 at both ends (you were still) → split into down/up phases by velocity sign, ignoring
    wiggles < 2 cm.
@@ -167,15 +132,16 @@ linked to the next concentric.
 
 **Known limits.** An accelerometer alone can't tell "holding still" from "moving at constant
 velocity". A grinder that crawls at a near-constant speed for a long time could get split; the
-1.5 s timeout is the guard. Reps are reported when you pause at lockout, so a long touch-and-go
-set with no lockout pause reports reps in a batch when you finally stop. Batched sensor data
-arrives roughly once a second, so feedback lags lockout by up to ~1 s.
+2 s timeout helps limit this. Continuous presses may be reported in batches. Sensor and processing delays can affect cues. End-only detections contribute to history without triggering a live buzz.
+
 
 ### Tests
 
+Run the BenchVBTPhone test action in Xcode on a simulator for the store migration, UI flows and share rendering. The core and calibration tests can also run from the command line.
+
 ```sh
-./refresh.sh --tests
-# or: swift test --package-path Packages/VBTCore
+swift test --package-path Packages/VBTCore
+python3 -m unittest discover -s scripts
 ```
 
 Synthetic traces (cosine velocity profiles with known MCV, plus Gaussian noise and bias)
@@ -220,7 +186,7 @@ mean absolute error and Bland-Altman limits against the app's CSV export
    of the bottom (bar stops on chest) and of lockout, and the bar's vertical travel in pixels
    → metres. Video MCV = travel / (lockout − bottom).
 6. **Compare** per rep:
-   - Timing: watch `bottom`/`top` vs video, aligned on the sync point. Expect within ~50 ms.
+   - Timing: watch `bottom`/`top` vs video, aligned on the sync point. Measure the alignment error and report it.
    - MCV: watch vs video. Look at the error pattern, not just its size:
      - **Constant ratio** (e.g. the watch always reads 8% high): wrist path ≠ bar path. Fine
        for tracking trends; or apply a scale factor.
@@ -243,18 +209,22 @@ The weight is remembered separately for each lift.
 
 | Lift | Status | How the watch reads it |
 |---|---|---|
-| Bench press | Calibrated on real sets | Lower first, then press |
+| Bench press | Recorded regression tests | Lower first, then press |
 | Squat | Beta | Lower first, then stand; bigger range, more wrist rotation allowed |
 | Overhead press | Beta | Press first, then lower; a rep is counted once the bar is back down |
 | Deadlift | Beta | Pull first, then lower; standing up without the bar is ignored |
 | Lat pulldown | Beta | The signal is flipped so the pull *down* is the working phase |
-| Curl (preacher / EZ) | Prototype | **Gyroscope**: elbow angle × 0.32 m limb length. Wear the watch on a curling arm |
+| Row and T-bar row | Beta | Vertical pulling motion |
+| Triceps pushdown | Beta | Vertical machine handles. Counts after the return. Reps-based strength estimate, no speed target. |
+| Curl and one-arm curl | Beta | **Gyroscope**: elbow angle × 0.32 m limb length. Wear the watch on a curling arm |
 
-Beta lifts are tuned on synthetic traces only. Record a few sets with **Debug dump** on and
+For more regression cases, record a few sets with **Record debug dump** on and
 replay them (`./pull-debug.sh`, then `swift run -q --package-path Packages/VBTCore vbt-replay <dump>/set-*/motion200.csv`).
-The replay tool reads the lift from the dump's `meta.json`; override it with `EXERCISE=squat`.
+The replay tool reads the lift from the dump’s `meta.json`. Use `EXERCISE=squat` to override it.
 
-Lifts that start with the press (OHP, deadlift, pulldown) count each rep after the lowering, so
+For a single kept trace, run `swift run --package-path Packages/VBTCore vbt-replay /path/to/Repvel-trace.json`. It replays each sensor segment and compares the detection count with the stored record. The [verification guide](Docs/repvel-1.7.md) covers the new CSV fields and timing checks.
+
+Lifts that start with the working phase (OHP, deadlift, pulldown, pushdown) count each rep after the return, so
 the buzz comes a moment later than on bench. Continuous reps with no pause at all may only be
 counted when you tap End Set.
 
@@ -271,5 +241,5 @@ wrist turns ~120° per rep. `ArcRepDetector` uses the gyroscope instead:
 4. **Rep:** a lift paired with an adjacent return (either order), 50–200°, mostly about one axis.
 
 Speed = angular speed × limb length (default 0.32 m, elbow to the middle of the grip), so
-absolute m/s are estimates; velocity loss within a set is exact. Debug dumps now record
+both absolute speed and within-set changes are estimates. Debug dumps now record
 `rr_x…rr_z` (rad/s), and `vbt-replay` prints sweeps and reps for curl dumps.

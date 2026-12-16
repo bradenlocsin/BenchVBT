@@ -29,6 +29,27 @@ struct RealDataTests {
         return d.flush().isEmpty ? worst : .infinity
     }
 
+    @Test func setRelativeTimestampsPreserveBenchMeasurements() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for name in ["real-45x5", "real-95x5", "real-135x5-paused-slow", "real-135x9", "real-225x10-continuous"] {
+            let samples = try load(name)
+            let origin = try #require(samples.first).t - 0.25
+            let original = run(samples)
+            let shifted = run(samples.map { MotionSample(t: $0.t - origin, a: $0.a, gravity: $0.gravity) })
+            try #require(shifted.all.count == original.all.count)
+            #expect(shifted.live.count == original.live.count)
+            var timeline = SetTimeline(exercise: .benchPress, threshold: 20, build: "test", bootReference: start)
+            timeline.beginStream("200 Hz")
+            timeline.accept(shifted.all, generation: timeline.generation, delivery: .endSet)
+            let measurement = timeline.measurement
+            for (index, rep) in original.all.enumerated() {
+                #expect(abs(shifted.all[index].meanConcentricVelocity - rep.meanConcentricVelocity) < 1e-6)
+                let wallTime = measurement.bootReferenceSeconds + measurement.detections[index].top
+                #expect(abs(wallTime - (start.timeIntervalSince1970 - origin + rep.topTime)) < 1e-6)
+            }
+        }
+    }
+
     @Test func emptyBar45x5() throws {
         let (reps, live) = run(try load("real-45x5"))
         #expect(reps.count == 5)

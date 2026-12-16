@@ -113,11 +113,12 @@ struct BodyWeightView: View {
     }
 
     private func delete(_ e: BodyWeightEntry) {
-        if let id = e.healthSampleID {
-            Task { await HealthService.shared.deleteBodyWeight(sampleID: id) }
-        }
+        let id = e.healthSampleID
         context.delete(e)
-        try? context.save()
+        do {
+            try context.commitChanges()
+            if let id { Task { await HealthService.shared.deleteBodyWeight(sampleID: id) } }
+        } catch { importMessage = "Couldn’t delete this reading. Try again." }
     }
 
     // MARK: Strength ratio
@@ -151,10 +152,10 @@ struct BodyWeightView: View {
                 context.insert(BodyWeightEntry(date: s.date, weightLb: (s.lb * 10).rounded() / 10, healthSampleID: s.id))
                 added += 1
             }
-            try? context.save()
+            try context.commitChanges()
             importMessage = added == 0 ? "No new readings found in Apple Health." : "Imported \(added) reading\(added == 1 ? "" : "s")."
         } catch {
-            importMessage = "Couldn't read from Apple Health: \(error.localizedDescription)"
+            importMessage = "Couldn’t import readings. \(error.localizedDescription)"
         }
     }
 }
@@ -180,24 +181,24 @@ private struct BodyHeroCard: View {
     let latest: BodyWeightEntry
 
     var body: some View {
-        Card {
+        ReportCard {
             VStack(alignment: .leading, spacing: 14) {
                 AdaptiveStack(verticalSpacing: 4) {
                     Label("BODY WEIGHT", systemImage: "scalemass.fill")
                         .font(.eyebrow)
                         .foregroundStyle(Theme.accent)
                     Spacer(minLength: 0)
-                    Text(Fmt.relativeDay(latest.date)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(Fmt.relativeDay(latest.date)).font(.subheadline).foregroundStyle(Theme.mist)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(BodyFmt.lb(latest.weightLb))
                         .heroNumberFont()
-                        .foregroundStyle(Theme.accentGradient)
+                        .foregroundStyle(Theme.accent)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())
-                    Text("lb").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("lb").font(.title2.weight(.semibold)).foregroundStyle(Theme.mist)
                 }
                 Divider()
                 AdaptiveStack(alignment: .top, verticalSpacing: 12) {
@@ -269,7 +270,7 @@ private struct BodyChartCard: View {
                 LineMark(x: .value("Date", p.date), y: .value("7-day avg", p.lb))
                     .interpolationMethod(.catmullRom)
                     .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .foregroundStyle(Theme.accentGradient)
+                    .foregroundStyle(Theme.accent)
             }
         }
         .chartYScale(domain: lo...hi)

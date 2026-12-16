@@ -14,7 +14,7 @@ private struct LoadDay: Identifiable {
 }
 
 private struct Verdict {
-    enum Kind { case faster, plateau, slower, needsData }
+    enum Kind { case faster, unchanged, slower, needsData }
     let kind: Kind
     let title: String
     let detail: String
@@ -22,8 +22,8 @@ private struct Verdict {
     var color: Color {
         switch kind {
         case .faster: Theme.accent
-        case .plateau: Theme.warning
-        case .slower: Theme.danger
+        case .unchanged: .secondary
+        case .slower: Theme.accentSecondary
         case .needsData: .secondary
         }
     }
@@ -31,7 +31,7 @@ private struct Verdict {
     var symbol: String {
         switch kind {
         case .faster: "arrow.up.right"
-        case .plateau: "equal"
+        case .unchanged: "equal"
         case .slower: "arrow.down.right"
         case .needsData: "ellipsis"
         }
@@ -60,7 +60,7 @@ struct TrendsLoadTrackerCard: View {
         return Card {
             VStack(alignment: .leading, spacing: 16) {
                 TrendsCardHeader(title: "Weight tracker",
-                                 subtitle: "Same weight, faster bar = stronger. Pick a weight to check for a plateau.",
+                                 subtitle: "Compare first-rep speed and completed reps at the same weight.",
                                  systemImage: "scope")
 
                 loadPicker(loads, selected: load)
@@ -76,7 +76,7 @@ struct TrendsLoadTrackerCard: View {
                 } else {
                     let domain = Self.xDomain(days)
                     if velocityDays.isEmpty {
-                        Text("These sets were logged by hand, so there's no bar-speed data — only reps.")
+                        Text("No measured first reps in this range. Completed reps are shown below.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -184,26 +184,13 @@ struct TrendsLoadTrackerCard: View {
         let pts = days.compactMap { d in d.firstRep.map { (d.day, $0) } }
         guard pts.count >= 2, let first = pts.first, let last = pts.last else {
             return Verdict(kind: .needsData, title: "Not enough sessions at \(w) yet",
-                           detail: "Log velocity sets at \(w) lb on two or more days to see whether you're getting faster.")
+                           detail: "Record first-rep speeds at \(w) lb on two days to compare them.")
         }
-        let change = firstRepChange(days) ?? 0
-        let spanDays = last.0.timeIntervalSince(first.0) / 86_400
-        let weeks = max(1, Int((spanDays / 7).rounded()))
-        let span = weeks == 1 ? "1 week" : "\(weeks) weeks"
-
-        if abs(change) < 0.02 {
-            return Verdict(kind: .plateau,
-                           title: "Plateau at \(w) — first-rep speed flat for \(span)",
-                           detail: "Try a new rep target, a small load jump or a bench variation to break through.")
-        }
-        if change > 0 {
-            return Verdict(kind: .faster,
-                           title: "Getting faster at \(w): first rep \(Fmt.delta(change)) m/s over \(span)",
-                           detail: "Same weight, more bar speed — your strength is going up.")
-        }
-        return Verdict(kind: .slower,
-                       title: "Slowing at \(w): first rep \(Fmt.delta(change)) m/s over \(span)",
-                       detail: "Often fatigue. Check sleep and recovery, or take a lighter week.")
+        let change = last.1 - first.1
+        let flat = Fmt.mcv(first.1) == Fmt.mcv(last.1)
+        let kind: Verdict.Kind = flat ? .unchanged : change > 0 ? .faster : .slower
+        return Verdict(kind: kind, title: "First rep at \(w) lb · \(Fmt.mcv(first.1)) → \(Fmt.mcv(last.1)) m/s",
+                       detail: "\(Fmt.shortDay(first.0)) to \(Fmt.shortDay(last.0)) · \(pts.count) training days. Small differences can vary with setup.")
     }
 
     // MARK: Charts
@@ -226,20 +213,20 @@ struct TrendsLoadTrackerCard: View {
         return Chart {
             ForEach(days) { d in
                 if let v = d.best {
-                    LineMark(x: .value("Day", d.day, unit: .day), y: .value("MCV", v))
+                    LineMark(x: .value("Day", d.day, unit: .day), y: .value("Rep speed", v))
                         .foregroundStyle(by: .value("Metric", Self.bestRepLabel))
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                    PointMark(x: .value("Day", d.day, unit: .day), y: .value("MCV", v))
+                    PointMark(x: .value("Day", d.day, unit: .day), y: .value("Rep speed", v))
                         .foregroundStyle(by: .value("Metric", Self.bestRepLabel))
                         .symbolSize(22)
                 }
                 if let v = d.firstRep {
-                    LineMark(x: .value("Day", d.day, unit: .day), y: .value("MCV", v))
+                    LineMark(x: .value("Day", d.day, unit: .day), y: .value("Rep speed", v))
                         .foregroundStyle(by: .value("Metric", Self.firstRepLabel))
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    PointMark(x: .value("Day", d.day, unit: .day), y: .value("MCV", v))
+                    PointMark(x: .value("Day", d.day, unit: .day), y: .value("Rep speed", v))
                         .foregroundStyle(by: .value("Metric", Self.firstRepLabel))
                         .symbolSize(30)
                 }
@@ -320,7 +307,7 @@ struct TrendsLoadTrackerCard: View {
             StatTile(title: "First rep",
                      value: trend.map(Fmt.delta) ?? "—",
                      caption: velocityDays.first.map { "m/s since \(Fmt.shortDay($0.day))" },
-                     tint: trend.map { $0 >= 0.005 ? Theme.accent : $0 <= -0.005 ? Theme.danger : .primary } ?? .primary)
+                     tint: trend.map { $0 >= 0.005 ? Theme.accent : $0 <= -0.005 ? Theme.accentSecondary : .primary } ?? .primary)
             StatTile(title: "Sets",
                      value: "\(inRange.count)",
                      caption: range.phrase)

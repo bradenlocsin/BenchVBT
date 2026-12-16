@@ -10,18 +10,25 @@ final class RepPipeline: @unchecked Sendable {
     private let arcDetector: ArcRepDetector?
     private var latestGravity: Vec3?
     private var recorder: DebugRecorder?
+    private let setStartUptime: TimeInterval
+    private var closed = false
 
-    init(config: RepDetectorConfig, arcConfig: ArcDetectorConfig? = nil, recordDebug: Bool, metadata: DebugRecorder.Metadata) {
+    init(config: RepDetectorConfig, arcConfig: ArcDetectorConfig? = nil, recordDebug: Bool,
+         metadata: DebugRecorder.Metadata, setStartUptime: TimeInterval) {
+        self.setStartUptime = setStartUptime
         detector = RepDetector(config: config)
         arcDetector = arcConfig.map { ArcRepDetector(config: $0) }
         recorder = recordDebug ? DebugRecorder(metadata: metadata, config: config) : nil
     }
 
-    /// Returns reps completed by these frames.
+    /// Return the full snapshot when anything changes. A delayed callback can
+    /// then never skip or duplicate a detection relative to the final flush.
     func ingest(_ frames: [MotionFrame]) -> [RepResult] {
         lock.withLock {
+            guard !closed else { return [] }
             var out: [RepResult] = []
-            for f in frames {
+            for var f in frames {
+                f.t -= setStartUptime
                 let a = VerticalProjection.upwardAcceleration(userAcceleration: f.userAcceleration, gravity: f.gravity)
                 latestGravity = f.gravity
                 recorder?.recordMotion(f, verticalAccel: a)
@@ -31,14 +38,15 @@ final class RepPipeline: @unchecked Sendable {
                     out += detector.process(MotionSample(t: f.t, a: a, gravity: f.gravity))
                 }
             }
-            return out
+            return out.isEmpty ? [] : (arcDetector?.reps ?? detector.reps)
         }
     }
 
     func ingestRaw(_ frames: [RawAccelFrame]) {
         lock.withLock {
             guard recorder != nil else { return }
-            for f in frames {
+            for var f in frames {
+                f.t -= setStartUptime
                 let a = latestGravity.map {
                     VerticalProjection.upwardAcceleration(rawAcceleration: f.acceleration, gravity: $0)
                 }
@@ -51,6 +59,7 @@ final class RepPipeline: @unchecked Sendable {
     /// plus the debug recorder, if any.
     func finish() -> (allReps: [RepResult], flushed: [RepResult], recorder: DebugRecorder?) {
         lock.withLock {
+            closed = true
             if let arc = arcDetector {
                 let flushed = arc.flush()
                 recorder?.events = arc.events

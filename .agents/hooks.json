@@ -1,0 +1,37 @@
+{
+  "repvel-progress": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/repvel_checkpoint.py\" gemini",
+        "timeout": 12
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/repvel_checkpoint.py\" gemini",
+            "timeout": 12
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/repvel_checkpoint.py\" gemini",
+        "timeout": 12
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/repvel_checkpoint.py\" gemini",
+        "timeout": 12
+      }
+    ]
+  }
+}

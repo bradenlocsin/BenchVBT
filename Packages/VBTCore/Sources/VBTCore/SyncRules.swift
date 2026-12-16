@@ -135,12 +135,40 @@ public enum LiveStateFilter {
     /// A running set the watch hasn't updated for this long is treated as abandoned.
     public static let staleActiveAfter: TimeInterval = 120
 
+    /// A watch can finalize its last rep while stopping the detector. Keep that
+    /// count on the rest card whether the save or the idle message arrives first.
+    public static func finished(_ active: LiveSetState, idle: LiveSetState? = nil,
+                                saved: SetRecord? = nil) -> LiveSetState? {
+        guard active.isActive else { return nil }
+        var result = active
+        if let saved {
+            guard active.setID.map({ $0 == saved.id }) ??
+                    (active.startedAt.map { abs($0.timeIntervalSince(saved.date)) < 1 } ?? false) else { return nil }
+            result.setID = saved.id
+            result.weightLb = saved.weightLb
+            result.repCount = saved.reps
+            result.repMCVs = saved.cleanMCVs
+            result.lastMCV = saved.hasCompleteSpeeds ? saved.cleanMCVs.last : nil
+            result.bestMCV = saved.bestMCV
+            result.dropPercent = saved.velocityLossPercent
+        } else if let idle {
+            guard !idle.isActive, idle.saveIssue == nil else { return nil }
+            if let id = active.setID {
+                guard id == idle.setID else { return nil }
+                result = idle
+            }
+        } else { return nil }
+        result.phase = .idle
+        result.startedAt = active.startedAt
+        return result
+    }
+
     /// Whether the phone should show `state`. The application context keeps the watch's last
     /// state, so ignore a running set it never closed (app killed mid-set) and anything older
     /// than what's already shown.
     public static func accept(_ state: LiveSetState, now: Date = .now, lastSentAt: Date) -> Bool {
         if state.isActive && now.timeIntervalSince(state.sentAt) > staleActiveAfter { return false }
-        return state.sentAt >= lastSentAt
+        return (state.preciseSentAt.map(Date.init(timeIntervalSince1970:)) ?? state.sentAt) >= lastSentAt
     }
 }
 
@@ -152,7 +180,7 @@ public enum StartRequest {
 
     /// Whether the watch should act on a start request made at `requestedAt`.
     public static func shouldApply(requestedAt: Date, now: Date = .now, lastApplied: Date?) -> Bool {
-        now.timeIntervalSince(requestedAt) < maxAge && requestedAt != lastApplied
+        now.timeIntervalSince(requestedAt) < maxAge && requestedAt > (lastApplied ?? .distantPast)
     }
 
     /// Whether `requestedAt` belongs to the launch happening now.

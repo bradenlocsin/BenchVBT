@@ -7,20 +7,29 @@ final class HealthService {
     static let shared = HealthService()
     let store = HKHealthStore()
 
-    var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+    var isAvailable: Bool { !DemoData.isRequested && HKHealthStore.isHealthDataAvailable() }
 
     private var bodyMass: HKQuantityType { HKQuantityType(.bodyMass) }
 
+    var workoutAccess: HKAuthorizationStatus {
+        guard isAvailable else { return .notDetermined }
+        return store.authorizationStatus(for: HKObjectType.workoutType())
+    }
+
+    func requestWorkoutAccess() async throws {
+        guard isAvailable else { throw HealthError.unavailable }
+        try await store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
+    }
+
     func requestAuthorization() async throws {
-        guard isAvailable else { return }
-        try await store.requestAuthorization(toShare: [HKObjectType.workoutType(), bodyMass],
-                                             read: [HKObjectType.workoutType(), bodyMass])
+        guard isAvailable else { throw HealthError.unavailable }
+        try await store.requestAuthorization(toShare: [bodyMass], read: [bodyMass])
     }
 
     /// Wakes the watch app (even if it isn't running) and hands it a strength workout;
     /// the watch starts the set in `WatchAppDelegate.handle(_:)`.
     func startWatchWorkout() async throws {
-        try await requestAuthorization()
+        try await requestWorkoutAccess()
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
         config.locationType = .indoor
@@ -46,6 +55,7 @@ final class HealthService {
     }
 
     func deleteBodyWeight(sampleID: UUID) async {
+        guard isAvailable else { return }
         let predicate = HKQuery.predicateForObject(with: sampleID)
         _ = try? await store.deleteObjects(of: bodyMass, predicate: predicate)
     }
@@ -62,7 +72,12 @@ final class HealthService {
     }
 
     enum HealthError: LocalizedError {
-        case watchLaunchFailed
-        var errorDescription: String? { "Couldn't open BenchVBT on your Apple Watch." }
+        case watchLaunchFailed, unavailable
+        var errorDescription: String? {
+            switch self {
+            case .watchLaunchFailed: "Couldn’t open Repvel on your Apple Watch."
+            case .unavailable: "Apple Health is unavailable here."
+            }
+        }
     }
 }

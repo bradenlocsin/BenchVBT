@@ -66,6 +66,28 @@ struct FilterTests {
 
 @Suite("Rep detection + MCV")
 struct RepDetectorTests {
+    @Test func benchRetainsSlowPressThroughLongQuietStretch() throws {
+        let samples = TraceBuilder().build([.hold(1), .move(displacement: -0.4, duration: 0.9),
+                                            .cruise(velocity: 0.08, ramp: 0.2, cruise: 4.8), .hold(1)])
+        let detector = RepDetector(config: Exercise.benchPress.detectorConfig)
+        let live = detector.process(samples)
+        try #require(live.count == 1)
+        #expect(live[0].concentricDuration > 4.8)
+        #expect(abs(live[0].concentricDisplacement - 0.4) < 0.05, "Measured \(live[0])")
+        #expect(detector.flush().isEmpty)
+    }
+
+    @Test func benchRejectsOppositeWristPoseButAllowsSameGripAfterPause() throws {
+        let rep = TraceBuilder.rep(rom: 0.4, down: 0.8, up: 0.9, lockout: 1)
+        var trace = TraceBuilder().build([.hold(1)] + rep + [.hold(6)] + rep + rep)
+        for index in trace.indices {
+            trace[index].gravity = (9...12).contains(trace[index].t) ? Vec3(1, 0, 0) : Vec3(-1, 0, 0)
+        }
+        let reps = detect(trace, config: Exercise.benchPress.detectorConfig)
+        try #require(reps.count == 2)
+        #expect(reps[1].bottomTime > 12)
+    }
+
     @Test func singleCleanRep() throws {
         let trace = TraceBuilder().build([.hold(1.0)] + TraceBuilder.rep(rom: 0.40, down: 1.0, up: 0.8) + [.hold(0.5)])
         let reps = detect(trace)

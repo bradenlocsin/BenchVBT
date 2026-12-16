@@ -1,4 +1,3 @@
-import Charts
 import SwiftData
 import SwiftUI
 import VBTCore
@@ -12,132 +11,134 @@ struct SetDetailView: View {
     @AppStorage(PhoneSettingsKeys.mvt) private var benchMVT: Double = OneRepMax.benchMVT
     @Query(sort: \BenchSet.date) private var allSets: [BenchSet]
 
+    @Environment(PhoneSync.self) private var sync
+    @State private var fixing = false
+    @State private var sharing = false
+    @State private var reporting = false
+    @State private var errorText: String?
+    @State private var records: [PersonalBest] = []
+    @State private var handledLaunch = false
+
     var body: some View {
+        Group {
+            if set.isDeleted || set.modelContext == nil {
+                ContentUnavailableView("Set deleted", systemImage: "trash")
+            } else { details }
+        }
+        .navigationTitle("Set details")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var details: some View {
         let m = SetVelocityMetrics(set: set, fallbackThreshold: threshold)
-        ScrollView {
+        let snapshot = m.record
+        let history = allSets.filter { $0.exercise == snapshot.exercise }.map(\.record)
+        return ScrollView {
             VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                header(m)
-                if set.exercise.pickerLift.oneArmVariant != nil {
-                    armsCard
+                SetReport(metrics: m, detailed: true)
+                if !records.isEmpty {
+                    Card {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Personal best", systemImage: "trophy.fill").font(.headline).foregroundStyle(Theme.accent)
+                            ForEach(records, id: \.self) { item in
+                                LabeledContent(item.title, value: item.value).font(.subheadline)
+                            }
+                        }
+                    }
                 }
-                if m.hasVelocity {
-                    chartCard(m)
+                if set.reps > 0 {
+                    if let previous = TrainingComparison.previous(exercise: set.exercise, weight: set.weightLb,
+                                                                  before: set.date, history: history), m.hasVelocity {
+                        Card { FirstRepComparison(current: snapshot, previous: previous) }
+                    }
                     statsCard(m)
                     oneRepMaxCard
-                    spotterCard(m)
-                    repTable(m)
-                } else {
-                    oneRepMaxCard
-                    spotterCard(m)
-                    manualCard(m)
                 }
+                if set.exercise.pickerLift.oneArmVariant != nil { armsCard }
+                if !m.allMCVs.isEmpty { repTable(m) }
+                if sync.traceIDs.contains(set.uuid) { TraceLink(id: set.uuid) }
+                Button("Report a problem", systemImage: "bubble.left.and.exclamationmark.bubble.right") {
+                    reporting = true
+                }
+                .accessibilityIdentifier("detail.report")
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, Theme.screenPadding)
             .padding(.bottom, 32)
         }
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
         .screenBackground()
-        .navigationTitle("Set details")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    // MARK: Header
-
-    private func header(_ m: SetVelocityMetrics) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(set.exercise.name) · \(Fmt.relativeDay(set.date)) · \(SetFormat.time(set.date))".uppercased())
-                .font(.eyebrow)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Fmt.weight(set.weightLb))
-                    .heroNumberFont()
-                Text("lb")
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Text("×")
-                    .font(.system(.title, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 2)
-                Text("\(set.reps)")
-                    .heroNumberFont()
-                Text(set.reps == 1 ? "rep" : "reps")
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            HStack(spacing: 6) {
-                if let zone = m.zone {
-                    Pill(text: zone.name, color: zone.color, systemImage: "bolt.fill")
-                }
-                if m.hasVelocity {
-                    if m.crossedThreshold {
-                        Pill(text: "Hit target", color: Theme.danger, systemImage: "flag.checkered")
-                    }
-                } else if set.isTestedMax {
-                    Pill(text: "Tested max", color: Theme.accent, systemImage: "trophy.fill")
-                } else {
-                    Pill(text: "Manual", color: .secondary, systemImage: "pencil")
-                }
-                if set.spottedReps > 0 {
-                    Pill(text: "+\(set.spottedReps) spotted", color: Theme.warning, systemImage: "hands.sparkles.fill")
-                }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Fix set") { fixing = true }
+                    .font(.subheadline.weight(.semibold)).accessibilityIdentifier("detail.fix")
+                Button("Share set", systemImage: "square.and.arrow.up") { sharing = true }
+                    .accessibilityIdentifier("detail.share")
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.top, 8)
-    }
-
-    // MARK: Chart
-
-    private func chartCard(_ m: SetVelocityMetrics) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Rep velocity").font(.headline)
-                    Spacer()
-                    Text("Mean concentric, m/s").font(.caption).foregroundStyle(.secondary)
-                }
-                SetRepChart(mcvs: m.mcvs, rackLine: m.rackLine, labelsAllBars: m.mcvs.count <= 10, height: 220)
-                if let rack = m.rackLine {
-                    SetRackLineLegend(rackLine: rack, threshold: m.threshold)
-                }
+        .sheet(isPresented: $fixing) { FixSetSheet(set: set) }
+        .sheet(isPresented: $reporting) { SetIssueSheet(set: snapshot) }
+        .sheet(isPresented: $sharing) {
+            ShareSetSheet(record: snapshot, records: records, sample: DemoData.isRequested)
+        }
+        .alert("Couldn’t save changes", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button("OK") { errorText = nil }
+        } message: { Text(errorText ?? "") }
+        .task(id: history) {
+            let mvt = benchMVT
+            let results = await Task.detached {
+                PersonalBest.earned(by: snapshot, history: history, benchMVT: mvt)
+            }.value
+            guard !Task.isCancelled else { return }
+            records = results
+            #if DEBUG
+            if DemoData.isRequested && !handledLaunch {
+                handledLaunch = true
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-fixSet") { fixing = true }
+                if args.contains("-shareSet") { sharing = true }
             }
+            #endif
         }
     }
-
-    // MARK: Stats
 
     private func statsCard(_ m: SetVelocityMetrics) -> some View {
-        let lossTint = m.velocityLoss.map { velocityLossColor($0, threshold: m.threshold) } ?? .primary
-        let lossCaption = "Threshold \(Fmt.percent(m.threshold))"
-        return Card {
-            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 18) {
-                GridRow {
-                    StatTile(title: "Best MCV", value: Fmt.mcv(m.best), unit: "m/s",
-                             caption: m.bestRepIndex.map { "Rep \($0 + 1)" })
-                    StatTile(title: "Velocity loss", value: Fmt.percent(m.velocityLoss),
-                             caption: lossCaption, tint: lossTint)
+        Card {
+            VStack(alignment: .leading, spacing: 16) {
+                if m.hasVelocity {
+                    AdaptiveStack(verticalSpacing: 5) {
+                        Text("Set stats").font(.headline)
+                        Spacer(minLength: 0)
+                        if let zone = m.zone { Pill(text: zone.name, color: Theme.accentSecondary) }
+                        if let best = m.bestRepIndex {
+                            Text("Fastest · #\(m.detectionNumbers[best])").font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+                    AdaptiveStack(alignment: .top, spacing: 12) {
+                        StatTile(title: "First rep", value: Fmt.mcv(m.first), unit: "m/s")
+                        StatTile(title: "Average", value: Fmt.mcv(m.average), unit: "m/s")
+                    }
+                    AdaptiveStack(alignment: .top, spacing: 12) {
+                        StatTile(title: "Peak speed", value: Fmt.mcv(m.peakMax), unit: "m/s")
+                        StatTile(title: "Avg rep time", value: SetFormat.seconds(m.averageDuration), unit: "s")
+                    }
+                    Divider()
                 }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    StatTile(title: "First rep", value: Fmt.mcv(m.first), unit: "m/s")
-                    StatTile(title: "Average", value: Fmt.mcv(m.average), unit: "m/s")
-                }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    StatTile(title: "Peak velocity", value: Fmt.mcv(m.peakMax), unit: "m/s")
-                    StatTile(title: "Avg rep time", value: SetFormat.seconds(m.averageDuration), unit: "s")
-                }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                GridRow {
+                AdaptiveStack(alignment: .top, spacing: 12) {
                     StatTile(title: "Volume", value: Fmt.volume(m.volume), unit: "lb")
                     StatTile(title: "Epley", value: Fmt.weight(m.estimatedOneRepMax.rounded()), unit: "lb",
                              caption: "If taken to failure")
                 }
             }
         }
+    }
+
+    private func saveChanges() {
+        do {
+            try modelContext.commitChanges()
+            sync.send([set])
+            sync.edited(set)
+        } catch { errorText = error.localizedDescription }
     }
 
     // MARK: One arm / both arms
@@ -147,8 +148,7 @@ struct SetDetailView: View {
     private var armsCard: some View {
         let oneArm = Binding(get: { set.exercise.isOneArm }, set: { on in
             set.setExercise(set.exercise.withOneArm(on))
-            try? modelContext.save()
-            PhoneSync.shared.send([set])
+            saveChanges()
         })
         return Card {
             Toggle(isOn: oneArm.animation(.snappy)) {
@@ -170,8 +170,7 @@ struct SetDetailView: View {
         let estimate = Analytics.estimate(for: set, among: allSets, benchMVT: benchMVT)
         let allIHad = Binding(get: { set.lastRepWasMax }, set: { on in
             set.setLastRepWasMax(on)
-            try? modelContext.save()
-            PhoneSync.shared.send([set])
+            saveChanges()
         })
         return Card {
             VStack(alignment: .leading, spacing: 12) {
@@ -186,7 +185,7 @@ struct SetDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(E1RMFormat.value(estimate))
                             .font(.statNumber)
-                            .foregroundStyle(Theme.accentGradient)
+                            .foregroundStyle(Theme.accent)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                         Text("lb").font(.statUnit).foregroundStyle(.secondary)
@@ -207,7 +206,7 @@ struct SetDetailView: View {
                 Toggle(isOn: allIHad.animation(.snappy)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last rep was all I had").font(.subheadline.weight(.semibold))
-                        Text("Turn on for a true max or a set to failure. It teaches the estimate your own near-failure speed.")
+                        Text("Turn on for a true max or a set to failure. Only complete speed data can teach your near-failure speed.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -223,134 +222,37 @@ struct SetDetailView: View {
         if let rir = e.repsInReserve, e.sources.contains(.velocityRIR), !e.isLowerBound {
             text += " · bar speed says \(E1RMFormat.repsInReserve(rir))"
         }
-        return text + ". An estimate, not a tested max."
+        return text + ". This is an estimate."
     }
-
-    // MARK: Spotter
-
-    private func spotterCard(_ m: SetVelocityMetrics) -> some View {
-        let binding = Binding(get: { set.spottedReps }, set: { n in
-            set.setSpotted(n)
-            try? modelContext.save()
-            PhoneSync.shared.send([set])
-        })
-        return Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Stepper(value: binding, in: 0...set.totalReps) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "hands.sparkles.fill")
-                            .foregroundStyle(set.spottedReps > 0 ? Theme.warning : .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Spotted reps").font(.headline)
-                            Text(set.spottedReps == 0 ? "None" :
-                                    "Last \(set.spottedReps == 1 ? "rep" : "\(set.spottedReps) reps")")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Text(spotterCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var spotterCaption: String {
-        var text = "Reps your spotter helped with are left out of rep PRs, 1RM and velocity loss."
-        if let fail = set.record.spottedMCVs.first {
-            text += " Bar speed when you failed: \(Fmt.mcv(fail)) m/s."
-        }
-        return text
-    }
-
-    // MARK: Rep table
 
     private func repTable(_ m: SetVelocityMetrics) -> some View {
-        let best = m.best ?? 0
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "Reps")
-            Card {
-                VStack(spacing: 0) {
-                    repRow("REP", "MCV", "PEAK", "TIME") { Text("DROP") }
-                        .font(.eyebrow)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 10)
-                    ForEach(Array(m.allMCVs.enumerated()), id: \.offset) { i, v in
-                        let drop = VelocityLoss.percent(best: best, current: v)
-                        let isBest = i == m.bestRepIndex
-                        let spotted = i >= set.reps
-                        Divider()
-                        repRow(nil, Fmt.mcv(v), Fmt.mcv(value(set.repPeakVelocities, i)),
-                               value(set.repDurations, i).map { String(format: "%.2fs", $0) } ?? "—",
-                               rep: i + 1, zone: spotted ? nil : VelocityZone(mcv: v), bold: isBest) {
-                            if spotted {
-                                Text("Spotted").foregroundStyle(Theme.warning)
-                            } else if isBest {
-                                Text("Best").foregroundStyle(Theme.accent)
-                            } else {
-                                Text("−\(Fmt.percent(drop))")
-                                    .foregroundStyle(velocityLossColor(drop, threshold: m.threshold))
+        let tags = m.record.correction.outcomes
+        return Card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Watch detections").font(.headline)
+                Text("Original order · speed and peak in m/s").font(.caption).foregroundStyle(.secondary)
+                ForEach(m.allMCVs.indices, id: \.self) { i in
+                    if i > 0 { Divider() }
+                    AdaptiveStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("#\(i + 1) · \(tags[i].label)").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(tags[i] == .completed ? Color.primary : Theme.warning)
+                            if m.record.measurement?.detections.indices.contains(i) == true,
+                               m.record.measurement?.detections[i].delivery == .endSet {
+                                Text("Found at End Set").font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        .font(.system(.subheadline, design: .rounded))
-                        .monospacedDigit()
-                        .padding(.vertical, 10)
-                    }
-                }
-            }
-        }
-    }
-
-    /// One table row; numeric columns share the width and align trailing.
-    private func repRow<Drop: View>(_ header: String?, _ mcv: String, _ peak: String, _ time: String,
-                                    rep: Int = 0, zone: VelocityZone? = nil, bold: Bool = false,
-                                    @ViewBuilder drop: () -> Drop) -> some View {
-        HStack(spacing: 8) {
-            Group {
-                if let header {
-                    Text(header)
-                } else {
-                    HStack(spacing: 8) {
-                        Circle().fill(zone?.color ?? .secondary).frame(width: 8, height: 8)
-                        Text("\(rep)").fontWeight(.semibold)
-                    }
-                }
-            }
-            .frame(width: 48, alignment: .leading)
-            Text(mcv).fontWeight(bold ? .bold : nil).frame(maxWidth: .infinity, alignment: .trailing)
-            Text(peak).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            Text(time).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
-            drop().fontWeight(header == nil ? .semibold : nil).frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-
-    private func value(_ a: [Double], _ i: Int) -> Double? { a.indices.contains(i) ? a[i] : nil }
-
-    // MARK: Manual
-
-    private func manualCard(_ m: SetVelocityMetrics) -> some View {
-        VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-            Card {
-                HStack(alignment: .top, spacing: 16) {
-                    StatTile(title: "Volume", value: Fmt.volume(m.volume), unit: "lb")
-                    StatTile(title: "Reps", value: "\(set.reps)")
-                }
-            }
-            Card {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "applewatch.radiowaves.left.and.right")
-                        .font(.title2)
-                        .foregroundStyle(Theme.accentGradient)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No velocity data").font(.headline)
-                        Text("This set was logged by hand, so there's no rep-by-rep bar speed. Record your next set with BenchVBT on Apple Watch to see velocity, fatigue and your rack-it point.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("\(Fmt.mcv(m.allMCVs[i])) m/s").font(.body.weight(.semibold))
+                            let peak = set.repPeakVelocities.indices.contains(i) ? set.repPeakVelocities[i] : nil
+                            let time = set.repDurations.indices.contains(i) ? set.repDurations[i] : nil
+                            let details = [peak.map { "Peak \(Fmt.mcv($0))" }, time.map { "\(SetFormat.seconds($0)) s" }].compactMap { $0 }
+                            if !details.isEmpty {
+                                Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.muted)
+                            }
+                        }.monospacedDigit()
+                    }.accessibilityElement(children: .combine)
                 }
             }
         }

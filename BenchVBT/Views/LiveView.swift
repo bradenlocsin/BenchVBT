@@ -7,22 +7,35 @@ struct LiveView: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
+        WatchSetReadout(live: session.liveState, sourceLabel: session.sourceLabel, statusMessage: session.statusMessage) {
+            session.endSet(context: context)
+        }
+    }
+}
+
+struct WatchSetReadout: View {
+    let live: LiveSetState
+    var sourceLabel = ""
+    var statusMessage: String?
+    var endSet: () -> Void
+
+    private var exercise: Exercise { live.exercise ?? .benchPress }
+
+    var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("\(Int(session.weightLb)) lb · \(session.exercise.shortName)")
-                    .accessibilityLabel("\(Int(session.weightLb)) pounds, \(session.exercise.name)")
-                Spacer()
-                Text(session.sourceLabel)
-                    .accessibilityLabel("Sensor rate \(session.sourceLabel)")
+                Text("\(LiftLoad.label(live.weightLb)) lb · \(exercise.shortName)")
+                    .accessibilityLabel("\(LiftLoad.label(live.weightLb)) pounds, \(exercise.name)")
+                if !sourceLabel.isEmpty { Spacer(); Text(sourceLabel) }
             }
-            .font(.caption2)
+            .font(.system(.caption2, design: .rounded, weight: .bold))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(WatchPalette.mint)
 
             // Mid-set problems (workout failed, fell back to 100 Hz, motion error) — without
             // this the lifter only finds out after the set.
-            if let msg = session.statusMessage {
+            if let msg = statusMessage {
                 Label(msg, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.orange)
@@ -31,26 +44,26 @@ struct LiveView: View {
                     .accessibilityLabel("Warning: \(msg)")
             }
 
-            Text("\(session.repCount)")
-                .font(.system(size: 72, weight: .heavy, design: .rounded))
+            Text("\(live.repCount)")
+                .font(.system(size: live.targetRep == nil ? 60 : 49, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
-                .animation(.snappy, value: session.repCount)
+                .animation(.snappy, value: live.repCount)
                 .accessibilityLabel("Reps")
-                .accessibilityValue("\(session.repCount)")
+                .accessibilityValue("\(live.repCount)")
                 .accessibilityAddTraits(.updatesFrequently)
 
-            if let mcv = session.lastMCV {
+            if let mcv = live.lastMCV {
                 Text(String(format: "%.2f m/s", mcv))
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .accessibilityLabel("Last rep speed")
                     .accessibilityValue(String(format: "%.2f meters per second", mcv))
             } else {
-                Text(session.phase == .starting ? "Starting…" : session.exercise.setupCue)
+                Text(live.phase == .starting ? "Starting…" : exercise.setupCue)
                     .multilineTextAlignment(.center)
                     .font(.footnote)
                     .lineLimit(3)
@@ -58,52 +71,47 @@ struct LiveView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let drop = session.dropPercent {
+            if let drop = live.dropPercent {
                 Text(String(format: "−%.0f%% vs best", drop))
                     .font(.footnote.monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(dropColor(drop))
+                    .foregroundStyle(WatchPalette.muted)
                     .accessibilityLabel("Speed drop from best rep")
-                    .accessibilityValue(String(format: "%.0f percent, target %.0f", drop, session.thresholdPercent))
+                    .accessibilityValue(String(format: "%.0f percent", drop))
             }
 
-            if session.rackIt {
-                Text("TARGET HIT")
-                    .font(.headline.weight(.black))
+            if let rep = live.targetRep {
+                Text("Target · rep \(rep)")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(WatchPalette.amber)
                     .padding(.top, 2)
-                    .accessibilityLabel("Target hit. Your set has slowed to your velocity-loss target.")
+                    .accessibilityLabel("Speed target reached on rep \(rep)")
             }
 
             Spacer(minLength: 4)
 
-            Button {
-                session.endSet(context: context)
-            } label: {
+            Button(action: endSet) {
                 Text("End Set").frame(maxWidth: .infinity)
             }
-            .tint(.red)
-            .disabled(session.phase != .running)
+            .buttonStyle(WatchSetButton())
+            .disabled(live.phase != .running)
         }
         .padding(.horizontal, 4)
         // One screen, no scrolling mid-set: let text grow, but not past where it still fits.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .background(session.rackIt ? Color.red.opacity(0.45) : Color.clear)
-        .animation(.easeInOut(duration: 0.2), value: session.rackIt)
+        .background {
+            RadialGradient(colors: [(live.targetRep == nil ? WatchPalette.mint : WatchPalette.amber).opacity(0.115), .black],
+                           center: .topTrailing, startRadius: 0, endRadius: 195).ignoresSafeArea()
+        }
+        .animation(.easeInOut(duration: 0.2), value: live.targetRep != nil)
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: session.rackIt) { _, hit in
+        .onChange(of: live.targetRep != nil) { _, hit in
             if hit {
                 AccessibilityNotification.Announcement("Target hit").post()
             }
         }
-    }
-
-    private func dropColor(_ drop: Double) -> Color {
-        if drop >= session.thresholdPercent { return .red }
-        if drop >= session.thresholdPercent * 0.6 { return .yellow }
-        return .green
     }
 }

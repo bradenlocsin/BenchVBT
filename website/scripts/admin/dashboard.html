@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Repvel admin</title>
+<style>
+  :root {
+    --bg: #080d12; --card: #0d141b; --line: #1c2731; --grid: #16212a;
+    --paper: #f4f8fb; --copy: #a3b3bf; --muted: #74838f;
+    --mint: #2ee0ad; --bar: #1aa57f; --bar-hover: #2ee0ad; --warn: #ffb547; --bad: #ff6b6b;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--paper); font: 15px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; display: grid; gap: 20px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+  h1 { font-size: 1.45rem; letter-spacing: -.03em; margin-right: auto; display: flex; align-items: center; gap: 10px; }
+  h2 { font-size: 1rem; letter-spacing: -.01em; }
+  .sub { color: var(--copy); font-size: .86rem; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; font-size: .8rem; color: var(--copy); white-space: nowrap; }
+  .chip.live::before, .chip.down::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: var(--mint); vertical-align: 1px; }
+  .chip.down::before { background: var(--bad); }
+  .chip.demo { color: var(--warn); border-color: #4a3a1c; }
+  button, .button { font: inherit; font-size: .86rem; color: var(--paper); background: #15212b; border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+  button:hover, .button:hover { border-color: #2c3c49; background: #1a2833; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 16px; }
+  .card-head .sub { margin-right: auto; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .tile .label { color: var(--copy); font-size: .84rem; }
+  .tile .value { font-size: 2.1rem; font-weight: 650; letter-spacing: -.04em; line-height: 1.15; margin-top: 4px; overflow-wrap: anywhere; }
+  .tile .value.small { font-size: 1.35rem; margin-top: 10px; }
+  .tile .note { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+  /* Daily columns */
+  .chart { position: relative; height: 220px; display: grid; grid-template-columns: 34px 1fr; }
+  .yaxis { position: relative; }
+  .yaxis span { position: absolute; right: 8px; transform: translateY(50%); color: var(--muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
+  .plot { position: relative; border-bottom: 1px solid #2a3742; }
+  .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grid); }
+  .columns { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 2px; }
+  .col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
+  .col i { display: block; width: min(100%, 22px); background: var(--bar); border-radius: 4px 4px 0 0; min-height: 0; }
+  .col:hover i, .col:focus-visible i { background: var(--bar-hover); }
+  .col.zero i { height: 0 !important; }
+  .xaxis { display: grid; grid-template-columns: 34px 1fr; margin-top: 6px; }
+  .xaxis div { position: relative; height: 16px; }
+  .xaxis div span { position: absolute; transform: translateX(-50%); color: var(--muted); font-size: .74rem; white-space: nowrap; }
+  .tip { position: fixed; pointer-events: none; background: #1b2731; border: 1px solid #2c3c49; border-radius: 8px; padding: 6px 10px; font-size: .82rem; white-space: nowrap; display: none; z-index: 5; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  details { margin-top: 14px; color: var(--copy); font-size: .86rem; }
+  summary { cursor: pointer; }
+  details table { margin-top: 10px; }
+
+  /* Horizontal bar lists */
+  .bars { display: grid; gap: 4px; }
+  .bar-row { display: grid; grid-template-columns: minmax(110px, 38%) 1fr auto; align-items: center; gap: 12px; padding: 5px 6px; border-radius: 8px; border: 0; background: none; text-align: left; width: 100%; color: inherit; }
+  button.bar-row:hover, .bar-row.active { background: #15212b; }
+  .bar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; }
+  .bar-row .name small { color: var(--muted); display: block; font-size: .74rem; }
+  .bar-row .track { height: 12px; }
+  .bar-row .fill { height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+  button.bar-row:hover .fill, .bar-row.active .fill { background: var(--bar-hover); }
+  .bar-row .count { font-variant-numeric: tabular-nums; font-size: .88rem; min-width: 5.5ch; text-align: right; }
+  .bar-row .count span { color: var(--muted); font-size: .78rem; margin-left: 5px; }
+
+  /* Table */
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  input[type=search], select { font: inherit; font-size: .88rem; color: var(--paper); background: #0a1117; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; }
+  input[type=search] { flex: 1 1 220px; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td.email { word-break: break-all; }
+  td.when { color: var(--copy); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; font-size: .78rem; padding: 1px 8px; border-radius: 6px; background: #15212b; border: 1px solid var(--line); }
+  .scroll { max-height: 520px; overflow: auto; }
+  .empty { color: var(--muted); padding: 22px 10px; text-align: center; }
+  .links { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .links a { color: var(--paper); text-decoration: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: block; }
+  .links a:hover { border-color: #2c3c49; background: #111a22; }
+  .links a small { display: block; color: var(--muted); font-size: .78rem; }
+  .tagged { display: grid; gap: 6px; }
+  .tagged div { display: flex; align-items: center; gap: 10px; }
+  .tagged code { flex: 1; font: .84rem ui-monospace, Menlo, monospace; color: var(--copy); background: #0a1117; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; overflow-wrap: anywhere; }
+  .error { border-color: #5a2626; color: #ffb3b3; }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #1b2731; border: 1px solid #2c3c49; padding: 8px 14px; border-radius: 9px; font-size: .86rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  main > *, .tiles > *, .two > * { min-width: 0; }
+  .scroll table { min-width: 560px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 860px) { .tiles { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; } }
+  @media (max-width: 480px) { main { padding: 18px 14px 48px; } .tile .value { font-size: 1.7rem; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><svg viewBox="0 0 108 90" width="30" height="25" aria-hidden="true"><g transform="matrix(1 0 -.18 1 16.2 0)" fill="#2ee0ad"><rect x="1" y="44" width="25" height="46" rx="12.5"/><rect x="34" y="22" width="25" height="68" rx="12.5"/><rect x="67" width="25" height="90" rx="12.5" fill="#57c4ff"/></g></svg>Repvel admin</h1>
+    <span id="target" class="chip">Loading…</span>
+    <span id="site" class="chip" hidden></span>
+    <span id="updated" class="sub"></span>
+    <button id="refresh" type="button">Refresh</button>
+  </header>
+
+  <div id="error" class="card error" hidden></div>
+
+  <section class="tiles" aria-label="Waitlist totals">
+    <div class="card tile"><div class="label">Total signups</div><div class="value" id="t-total">–</div><div class="note">on the beta waitlist</div></div>
+    <div class="card tile"><div class="label">Last 24 hours</div><div class="value" id="t-day">–</div><div class="note" id="t-day-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Last 7 days</div><div class="value" id="t-week">–</div><div class="note" id="t-week-note">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Top source</div><div class="value small" id="t-source">–</div><div class="note" id="t-source-note">&nbsp;</div></div>
+  </section>
+
+  <section class="card" aria-labelledby="daily-title">
+    <div class="card-head"><h2 id="daily-title">Signups per day</h2><span class="sub">Last 30 days, this Mac's time zone</span></div>
+    <div class="chart">
+      <div class="yaxis" id="yaxis" aria-hidden="true"></div>
+      <div class="plot" id="plot"><div class="columns" id="columns"></div></div>
+    </div>
+    <div class="xaxis" aria-hidden="true"><i></i><div id="xaxis"></div></div>
+    <details><summary>Show as table</summary><table><thead><tr><th>Day</th><th>Signups</th></tr></thead><tbody id="daily-table"></tbody></table></details>
+  </section>
+
+  <div class="two">
+    <section class="card" aria-labelledby="groups-title">
+      <div class="card-head"><h2 id="groups-title">Where they came from</h2><span class="sub">Grouped by kind of site</span></div>
+      <div class="bars" id="groups"></div>
+    </section>
+    <section class="card" aria-labelledby="sources-title">
+      <div class="card-head"><h2 id="sources-title">Sources</h2><span class="sub">Select one to filter the list</span></div>
+      <div class="bars scroll" id="sources" style="max-height:320px"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="list-title">
+    <div class="card-head"><h2 id="list-title">Signups</h2><span class="sub" id="list-count"></span>
+      <button id="copy" type="button">Copy emails</button>
+      <button id="csv" type="button">Download CSV</button>
+    </div>
+    <div class="controls">
+      <label class="sr" for="search">Search signups</label>
+      <input id="search" type="search" placeholder="Search email or source">
+      <label class="sr" for="filter">Filter by source</label>
+      <select id="filter"><option value="">All sources</option></select>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Email</th><th>Joined</th><th>Source</th><th>Group</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="two">
+    <section class="card" aria-labelledby="tagged-title">
+      <div class="card-head"><h2 id="tagged-title">Tagged links</h2><span class="sub">Use these in bios and posts so signups show their source</span></div>
+      <div class="tagged" id="tagged"></div>
+    </section>
+    <section class="card" aria-labelledby="links-title">
+      <div class="card-head"><h2 id="links-title">Quick links</h2></div>
+      <nav class="links" aria-labelledby="links-title">
+        <a href="https://repvel.app" target="_blank" rel="noopener">repvel.app<small>Live site</small></a>
+        <a href="https://search.google.com/search-console" target="_blank" rel="noopener">Google Search Console<small>Indexing and AI appearances</small></a>
+        <a href="https://www.bing.com/webmasters" target="_blank" rel="noopener">Bing Webmaster Tools<small>Bing and Copilot citations</small></a>
+        <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">Cloudflare<small>Worker, D1, bots and traffic</small></a>
+        <a href="https://resend.com/emails" target="_blank" rel="noopener">Resend<small>Welcome email deliveries</small></a>
+        <a href="https://mail.zoho.com" target="_blank" rel="noopener">Zoho Mail<small>Support and privacy inboxes</small></a>
+      </nav>
+    </section>
+  </div>
+  <p class="sub">Read-only. To remove someone who asks, delete their row in Cloudflare D1. Addresses on this page stay on this Mac.</p>
+</main>
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id)
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props)
+  for (const child of children) node.append(child)
+  return node
+}
+const number = n => n.toLocaleString()
+const plural = (n, word) => number(n) + ' ' + word + (n === 1 ? '' : 's')
+const when = ms => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const dayLabel = key => new Date(key + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const dayLong = key => new Date(key + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const sourceName = s => s ?? 'not recorded'
+
+let data = null
+let activeSource = ''
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('show')
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 1800)
+}
+
+async function load(fresh = false) {
+  $('refresh').disabled = true
+  $('refresh').textContent = 'Loading…'
+  try {
+    const response = await fetch('/api/data' + (fresh ? '?fresh' : ''))
+    const body = await response.json()
+    if (!response.ok) throw new Error(body.error || 'Could not load data')
+    data = body
+    $('error').hidden = true
+    render()
+  } catch (error) {
+    $('error').hidden = false
+    $('error').textContent = error.message
+  } finally {
+    $('refresh').disabled = false
+    $('refresh').textContent = 'Refresh'
+  }
+}
+
+function render() {
+  const target = $('target')
+  target.textContent = data.target === 'demo' ? 'Demo data' : data.target === 'preview' ? 'Preview waitlist' : 'Production waitlist'
+  target.className = 'chip' + (data.target === 'demo' ? ' demo' : '')
+  const site = $('site')
+  site.hidden = !data.site
+  if (data.site) {
+    const up = data.site.status === 200
+    site.className = 'chip ' + (up ? 'live' : 'down')
+    site.textContent = up ? 'repvel.app live' + (data.site.release ? ' · ' + data.site.release.slice(0, 7) : '') : 'repvel.app not responding (' + data.site.status + ')'
+  }
+  $('updated').textContent = 'Updated ' + new Date(data.fetchedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+  $('t-total').textContent = number(data.total)
+  $('t-day').textContent = number(data.last24h)
+  const today = data.daily[data.daily.length - 1]
+  $('t-day-note').textContent = plural(today.count, 'signup') + ' since midnight'
+  $('t-week').textContent = number(data.last7d)
+  const diff = data.last7d - data.previous7d
+  $('t-week-note').textContent = (diff === 0 ? 'same as' : (diff > 0 ? '+' : '−') + number(Math.abs(diff)) + ' vs') + ' the 7 days before'
+  const top = data.sources[0]
+  $('t-source').textContent = top ? top.name : '–'
+  $('t-source-note').textContent = top ? plural(top.count, 'signup') + ' · ' + top.group : 'no signups yet'
+
+  renderDaily()
+  renderBars($('groups'), data.groups.map(g => ({ name: g.name, count: g.count })), null)
+  renderBars($('sources'), data.sources, name => {
+    activeSource = activeSource === name ? '' : name
+    $('filter').value = activeSource
+    renderRows(); renderSourceState()
+  })
+  const filter = $('filter')
+  filter.replaceChildren(el('option', { value: '', textContent: 'All sources' }),
+    ...data.sources.map(s => el('option', { value: s.name, textContent: s.name + ' (' + s.count + ')' })))
+  if (!data.sources.some(s => s.name === activeSource)) activeSource = ''
+  filter.value = activeSource
+  renderRows(); renderSourceState()
+}
+
+function renderDaily() {
+  const max = Math.max(1, ...data.daily.map(d => d.count))
+  const step = max <= 4 ? 1 : max <= 10 ? 2 : Math.ceil(max / 4 / 5) * 5
+  const top = Math.ceil(max / step) * step
+  const ticks = []
+  for (let v = 0; v <= top; v += step) ticks.push(v)
+  $('yaxis').replaceChildren(...ticks.map(v => el('span', { textContent: number(v), style: 'bottom:' + (v / top * 100) + '%' })))
+  $('plot').querySelectorAll('.gridline').forEach(g => g.remove())
+  for (const v of ticks.slice(1)) $('plot').prepend(el('div', { className: 'gridline', style: 'bottom:' + (v / top * 100) + '%' }))
+  const tip = $('tip')
+  $('columns').replaceChildren(...data.daily.map(d => {
+    const col = el('div', { className: 'col' + (d.count ? '' : ' zero'), tabIndex: 0 },
+      el('i', { style: 'height:' + (d.count / top * 100) + '%' }))
+    col.setAttribute('aria-label', dayLong(d.date) + ': ' + plural(d.count, 'signup'))
+    const show = () => {
+      tip.replaceChildren(dayLong(d.date) + ' · ', el('b', { textContent: plural(d.count, 'signup') }))
+      tip.style.display = 'block'
+      const r = col.getBoundingClientRect()
+      tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px'
+      tip.style.top = (r.top + r.height - (d.count / top) * r.height - tip.offsetHeight - 10) + 'px'
+    }
+    const hide = () => { tip.style.display = 'none' }
+    col.addEventListener('mouseenter', show); col.addEventListener('focus', show)
+    col.addEventListener('mouseleave', hide); col.addEventListener('blur', hide)
+    return col
+  }))
+  const n = data.daily.length
+  $('xaxis').replaceChildren(...data.daily.map((d, i) => ({ d, i }))
+    .filter(({ i }) => (n - 1 - i) % 7 === 0)
+    .map(({ d, i }) => el('span', { textContent: i === n - 1 ? 'Today' : dayLabel(d.date), style: 'left:' + ((i + .5) / n * 100) + '%' })))
+  $('daily-table').replaceChildren(...[...data.daily].reverse().map(d => el('tr', {}, el('td', { textContent: dayLong(d.date) }), el('td', { textContent: number(d.count) }))))
+}
+
+function renderBars(container, items, onSelect) {
+  const total = items.reduce((sum, item) => sum + item.count, 0)
+  const max = Math.max(1, ...items.map(item => item.count))
+  if (!items.length) { container.replaceChildren(el('p', { className: 'empty', textContent: 'No signups yet.' })); return }
+  container.replaceChildren(...items.map(item => {
+    const pct = Math.round(item.count / total * 100)
+    const row = el(onSelect ? 'button' : 'div', { className: 'bar-row' },
+      el('span', { className: 'name', title: item.name }, item.name, ...(item.group ? [el('small', { textContent: item.group })] : [])),
+      el('span', { className: 'track' }, el('span', { className: 'fill', style: 'display:block;width:' + (item.count / max * 100) + '%' })),
+      el('span', { className: 'count' }, number(item.count), el('span', { textContent: pct + '%' })))
+    if (onSelect) {
+      row.type = 'button'
+      row.dataset.source = item.name
+      row.addEventListener('click', () => onSelect(item.name))
+    }
+    return row
+  }))
+}
+
+function renderSourceState() {
+  for (const row of $('sources').querySelectorAll('.bar-row')) {
+    const on = row.dataset.source === activeSource
+    row.classList.toggle('active', on)
+    row.setAttribute('aria-pressed', String(on))
+  }
+}
+
+function visibleRows() {
+  const query = $('search').value.trim().toLowerCase()
+  return data.signups.filter(row =>
+    (!activeSource || sourceName(row.source) === activeSource) &&
+    (!query || row.email.toLowerCase().includes(query) || sourceName(row.source).includes(query) || row.group.toLowerCase().includes(query)))
+}
+
+function renderRows() {
+  const rows = visibleRows()
+  $('list-count').textContent = rows.length === data.total ? plural(data.total, 'signup') : number(rows.length) + ' of ' + plural(data.total, 'signup')
+  $('rows').replaceChildren(...(rows.length ? rows.map(row => el('tr', {},
+    el('td', { className: 'email', textContent: row.email }),
+    el('td', { className: 'when', textContent: when(row.joined) }),
+    el('td', {}, el('span', { className: 'tag', textContent: sourceName(row.source) })),
+    el('td', { className: 'sub', textContent: row.group }))) : [el('tr', {}, el('td', { colSpan: 4, className: 'empty', textContent: data.total ? 'No signups match.' : 'No signups yet.' }))]))
+}
+
+$('refresh').addEventListener('click', () => load(true))
+$('search').addEventListener('input', renderRows)
+$('filter').addEventListener('change', e => { activeSource = e.target.value; renderRows(); renderSourceState() })
+$('copy').addEventListener('click', async () => {
+  const emails = visibleRows().map(row => row.email)
+  if (!emails.length) return toast('No emails to copy')
+  await navigator.clipboard.writeText(emails.join('\n'))
+  toast('Copied ' + plural(emails.length, 'email'))
+})
+$('csv').addEventListener('click', () => {
+  // Leading = + - @ would run as formulas in a spreadsheet, so quote them as text.
+  const cell = v => { const s = String(v ?? ''); return '"' + (/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"' }
+  const lines = [['email', 'joined_iso', 'source', 'group'].join(',')]
+    .concat(visibleRows().map(r => [r.email, new Date(r.joined).toISOString(), sourceName(r.source), r.group].map(cell).join(',')))
+  const link = el('a', { href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), download: 'repvel-waitlist-' + new Date().toISOString().slice(0, 10) + '.csv' })
+  link.click(); URL.revokeObjectURL(link.href)
+})
+$('tagged').replaceChildren(...['tiktok', 'instagram', 'youtube', 'reddit', 'producthunt', 'email'].map(tag => {
+  const url = 'https://repvel.app/?ref=' + tag
+  const copy = el('button', { type: 'button', textContent: 'Copy' })
+  copy.setAttribute('aria-label', 'Copy ' + tag + ' link')
+  copy.addEventListener('click', async () => { await navigator.clipboard.writeText(url); toast('Copied ' + tag + ' link') })
+  return el('div', {}, el('code', { textContent: url }), copy)
+}))
+load()
+</script>
+</body>
+</html>

@@ -10,7 +10,7 @@ struct SettingsCSVExport: Transferable, Sendable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { export in
             let stamp = Date.now.formatted(.iso8601.year().month().day())
-            let url = FileManager.default.temporaryDirectory.appending(path: "BenchVBT-sets-\(stamp).csv")
+            let url = FileManager.default.temporaryDirectory.appending(path: "Repvel-sets-\(stamp).csv")
             try export.csv.write(to: url, atomically: true, encoding: .utf8)
             return SentTransferredFile(url)
         }

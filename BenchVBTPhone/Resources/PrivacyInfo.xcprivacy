@@ -3,7 +3,7 @@
 <!--
   iPhone app privacy manifest. Nothing is collected off-device: sets and body weight live in
   SwiftData on the phone and sync only with the user's own Apple Watch and Apple Health.
-  UserDefaults holds settings (CA92.1).
+  UserDefaults holds settings (CA92.1). TraceStore prunes app-owned files by creation date (C617.1).
 -->
 <plist version="1.0">
 <dict>
@@ -15,6 +15,14 @@
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>

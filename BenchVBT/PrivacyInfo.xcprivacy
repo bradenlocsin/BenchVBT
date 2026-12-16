@@ -4,7 +4,7 @@
   Watch app privacy manifest. Nothing is collected off-device: sets live in SwiftData on the
   watch and sync only to the user's own iPhone; workouts go to the user's own Apple Health.
   UserDefaults holds settings (CA92.1). systemUptime converts CoreMotion sample timestamps
-  (seconds since boot) to wall-clock time for the on-device debug recording (35F9.1).
+  to wall-clock event times (8FFB.1). TraceStore prunes app-owned files by creation date (C617.1).
 -->
 <plist version="1.0">
 <dict>
@@ -18,6 +18,14 @@
 	<array>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
@@ -29,7 +37,7 @@
 			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
-				<string>35F9.1</string>
+				<string>8FFB.1</string>
 			</array>
 		</dict>
 	</array>

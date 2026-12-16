@@ -1,0 +1,8 @@
+{
+  "name": "repvel",
+  "private": true,
+  "description": "Root shortcuts. The website and its dependencies live in website/.",
+  "scripts": {
+    "admin": "npm --prefix website run admin --"
+  }
+}

@@ -11,43 +11,122 @@ struct DashboardView: View {
 
     @State private var path: [BenchSet] = []
     @State private var handledLaunchArgs = false
+    @State private var demoEnded = false
+    @State private var sample = false
+    @State private var smallScreen = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var compact: Bool { smallScreen && textSize <= .large }
+    @Environment(\.scenePhase) private var scenePhase
+    private var live: LiveSetState? { sync.live ?? (demoEnded ? nil : DashboardStartCard.demoLive) }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.sectionSpacing) {
-                    DashboardStartCard()
-                    if let session = Analytics.days(sets).first {
-                        DashboardHeroCard(session: session,
-                                          estimate: Analytics.sessionEstimate(session, among: sets, benchMVT: benchMVT)?.estimate)
-                        if let latest = session.sets.last(where: { !$0.repMCVs.isEmpty }) ?? latestVelocitySet {
-                            NavigationLink(value: latest) {
-                                DashboardLatestSetCard(set: latest, threshold: threshold)
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? 12 : Theme.sectionSpacing) {
+                        if let live {
+                            DashboardLiveCard(live: live)
+                        } else {
+                            if let issue = sync.saveIssue {
+                                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning).font(.subheadline)
                             }
-                            .buttonStyle(DashboardCardButtonStyle())
+                            if let error = sync.syncIssue {
+                                Button { sync.retrySync() } label: {
+                                    Label("\(error) · Retry Sync", systemImage: "arrow.clockwise")
+                                }.font(.subheadline)
+                            }
+                            if let session = Analytics.days(sets).first, let latest = session.sets.last {
+                                let today = Calendar.current.isDateInToday(session.day)
+                                if !today { DashboardStartCard(history: sets) }
+                                let prior = TrainingComparison.previous(exercise: latest.exercise, weight: latest.weightLb,
+                                                                        before: latest.date, history: sets.filter {
+                                                                            $0.exercise == latest.exercise && $0.weightLb == latest.weightLb
+                                                                        }.map(\.record))
+                                NavigationLink(value: latest) {
+                                    SetReport(metrics: SetVelocityMetrics(set: latest, fallbackThreshold: threshold), previous: prior, compact: compact)
+                                }
+                                .buttonStyle(DashboardCardButtonStyle())
+                                .accessibilityIdentifier("today.latest")
+                                if today { DashboardStartCard(history: sets, compact: compact).id("nextSet") }
+                                DashboardSessionCard(session: session, estimate: Analytics.sessionEstimate(
+                                    session, among: sets, benchMVT: benchMVT))
+                                DashboardWeekCard(sets: sets)
+                                sessionSets(session)
+                            } else {
+                                DashboardStartCard(history: sets)
+                                if !DemoData.isRequested {
+                                    Button { sample = true } label: {
+                                        ReportCard {
+                                            HStack(spacing: 12) {
+                                                VStack(alignment: .leading, spacing: 10) {
+                                                    ReportLabel("Practice", color: Theme.mint)
+                                                    Text("Explore sample workout").font(.headline)
+                                                    Text("Try the rep counter and speed cue without saving a set.")
+                                                        .font(.footnote).foregroundStyle(Theme.mist)
+                                                }
+                                                Spacer(minLength: 0)
+                                                Image(systemName: "play.circle").font(.largeTitle).foregroundStyle(Theme.mint)
+                                            }.multilineTextAlignment(.leading)
+                                        }
+                                    }.buttonStyle(DashboardCardButtonStyle())
+                                }
+                            }
+                            if sync.ready && !DemoData.isRequested {
+                                DashboardSyncStatus().frame(maxWidth: .infinity).padding(.top, 4)
+                            }
                         }
-                        DashboardWeekCard(sets: sets)
-                        sessionSets(session)
-                    } else {
-                        emptyState
                     }
-                    DashboardSyncStatus()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
+                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, Theme.screenPadding)
-                .padding(.bottom, 24)
+                .onGeometryChange(for: Bool.self) { $0.size.width < 390 || $0.size.height < 594 } action: { smallScreen = $0 }
+                .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
+                .screenBackground()
+                .safeAreaInset(edge: .bottom) {
+                    if live != nil {
+                        VStack(spacing: 8) {
+                            if let error = sync.endError { Text(error).font(.footnote).foregroundStyle(Theme.warning) }
+                            Button {
+                                if DemoData.isRequested { demoEnded = true }
+                                else { sync.endSetOnWatch() }
+                            } label: {
+                                Label(sync.isEnding ? "Ending set…" : "End Set", systemImage: "stop.fill")
+                            }
+                            .buttonStyle(PrimaryAction()).disabled(sync.isEnding)
+                            .accessibilityIdentifier("live.end")
+                        }.padding(.horizontal).padding(.vertical, 10).background(.regularMaterial)
+                    }
+                }
+                .onChange(of: scenePhase, initial: true) { _, phase in if phase == .active { sync.pingWatch() } }
+                .sheet(isPresented: $sample) { SampleWorkoutView() }
+                .navigationTitle(live == nil ? "Today" : "Live set")
+                .navigationSubtitle(live == nil ? Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()) : "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        BrandMark().frame(width: 26, height: 21)
+                    }.sharedBackgroundVisibility(.hidden)
+                    if live == nil, let latest = sets.first, Calendar.current.isDateInToday(latest.date) {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                withAnimation(reduceMotion ? nil : .snappy) { reader.scrollTo("nextSet", anchor: .top) }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("Next set").font(.subheadline.weight(.semibold))
+                                    Image(systemName: "arrow.down").font(.footnote.bold())
+                                }
+                            }.accessibilityIdentifier("today.next")
+                        }
+                    }
+                }
+                .navigationDestination(for: BenchSet.self) { SetDetailView(set: $0) }
+                .refreshable {
+                    sync.requestFullHistory()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                .onAppear(perform: handleLaunchArgs)
             }
-            .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollBottom") ? .bottom : .top)
-            .screenBackground()
-            .navigationTitle("Today")
-            .navigationSubtitle(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-            .navigationDestination(for: BenchSet.self) { SetDetailView(set: $0) }
-            .refreshable {
-                sync.requestFullHistory()
-                try? await Task.sleep(for: .seconds(1))
-            }
-            .onAppear(perform: handleLaunchArgs)
         }
     }
 
@@ -80,43 +159,11 @@ struct DashboardView: View {
         }
     }
 
-    // MARK: Empty
-
-    private var emptyState: some View {
-        Card {
-            VStack(spacing: 8) {
-                EmptyStateView(title: "Your first set starts on the watch",
-                               message: "Record a set with BenchVBT on Apple Watch and the bar speed of every rep lands here.")
-                VStack(alignment: .leading, spacing: 14) {
-                    step(1, "Open BenchVBT on Apple Watch", "applewatch")
-                    step(2, "Set the weight, start the set and lift", "figure.strengthtraining.traditional")
-                    step(3, "Save — reps sync to your iPhone", "iphone.radiowaves.left.and.right")
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private func step(_ n: Int, _ text: String, _ symbol: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 36, height: 36)
-                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(text).font(.subheadline)
-            Spacer(minLength: 0)
-        }
-        .accessibilityLabel("Step \(n): \(text)")
-    }
-
     // MARK: Screenshot hooks
 
     /// `-openSet latest|manual` pushes a set detail on launch (for screenshots).
     private func handleLaunchArgs() {
-        guard !handledLaunchArgs else { return }
+        guard DemoData.isRequested, !handledLaunchArgs else { return }
         handledLaunchArgs = true
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-openSet"), i + 1 < args.count else { return }
