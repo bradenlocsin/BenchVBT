@@ -25,8 +25,11 @@ async function checkPages(base) {
       assert.match(html, /id="waitlist"/)
       assert.match(html, /action="\/api\/waitlist"/)
       assert.match(html, /method="post"/i)
-    } else {
+    } else if (route === '/support') {
       assert.match(html, /mailto:support@repvel\.app/)
+      assert.match(html, /mailto:privacy@repvel\.app\?subject=/)
+    } else {
+      assert.match(html, /mailto:privacy@repvel\.app/)
     }
   }
   const sitemap = await (await get('/sitemap.xml')).text()
@@ -98,9 +101,11 @@ async function checkLocal() {
 
 if (process.argv[2] === '--live') {
   await checkPages(origin)
-  const www = await fetch('https://www.repvel.app/support', { redirect: 'manual', signal: AbortSignal.timeout(12000) })
-  assert.ok([301, 308].includes(www.status))
-  assert.equal(www.headers.get('location'), origin + '/support')
+  for (const path of ['/', '/support?source=launch', '/privacy']) {
+    const www = await fetch('https://www.repvel.app' + path, { redirect: 'manual', signal: AbortSignal.timeout(12000) })
+    assert.ok([301, 308].includes(www.status), 'www ' + path + ' returned ' + www.status)
+    assert.equal(www.headers.get('location'), origin + path)
+  }
   console.log('HTTPS and permanent www redirect passed. Live signup was not submitted.')
 } else {
   await checkLocal()

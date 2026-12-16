@@ -58,29 +58,34 @@ export function Demo({ motion }: { motion: boolean }) {
     const approach = new IntersectionObserver(([e]) => {
       if (e.isIntersecting) { setNear(true); approach.disconnect() }
     }, { rootMargin: "900px 0px" })
+    let visible = false
+    const updatePlayback = () => {
+      if (!visible || document.hidden) {
+        if (live.current.status === "playing") {
+          offscreen.current = true
+          setStatus("paused")
+        }
+      } else if (offscreen.current && live.current.status === "paused") {
+        offscreen.current = false
+        setStatus("playing")
+      }
+    }
     const view = new IntersectionObserver(([e]) => {
       const ratio = e.intersectionRatio
       if (ratio >= 0.45) {
+        visible = true
         if (auto.current === "waiting") {
           auto.current = live.current.motion ? "running" : "off"
           setHold(false)
           if (live.current.motion) setQueued(true)
-        } else if (offscreen.current && live.current.status === "paused") {
-          offscreen.current = false
-          setStatus("playing")
         }
-      } else if (ratio < 0.12 && live.current.status === "playing") {
-        offscreen.current = true
-        setStatus("paused")
-      }
+      } else if (ratio < 0.12) visible = false
+      updatePlayback()
     }, { threshold: [0, 0.12, 0.45, 0.7] })
     approach.observe(el)
     view.observe(el)
-    const hidden = () => {
-      if (document.hidden && live.current.status === "playing") { offscreen.current = true; setStatus("paused") }
-    }
-    document.addEventListener("visibilitychange", hidden)
-    return () => { approach.disconnect(); view.disconnect(); document.removeEventListener("visibilitychange", hidden) }
+    document.addEventListener("visibilitychange", updatePlayback)
+    return () => { approach.disconnect(); view.disconnect(); document.removeEventListener("visibilitychange", updatePlayback) }
   }, [])
 
   // A queued play starts once the plates on the bar match the weight.
@@ -198,7 +203,12 @@ export function Demo({ motion }: { motion: boolean }) {
   }
   function changeTarget(value: number) {
     interact()
-    setTarget(Math.min(maxTarget, Math.max(minTarget, Math.round(value))))
+    const next = Math.min(maxTarget, Math.max(minTarget, Math.round(value)))
+    if (next === target) return
+    const newCue = analyze(set.speeds, next).cue
+    cueShown.current = newCue !== null && doneRef.current >= newCue
+    holding.current = 0
+    setTarget(next)
   }
   function another() {
     interact()
@@ -248,20 +258,22 @@ export function Demo({ motion }: { motion: boolean }) {
   const current = shown ? reps[shown - 1] : null
   const reached = cue !== null && done >= cue
   const cueRep = cue ? reps[cue - 1] : null
-  const peak = reps.length ? Math.max(...reps.map(r => r.drop)) : 0
+  const noCueDetail = report.peak >= target
+    ? `Loss reached ${Math.round(report.peak)}%, but the two-rep rule wasn’t met.`
+    : `Speed loss peaked at ${Math.round(report.peak)}% · ${target}% target`
   const share = Math.round(load / max * 100)
   const choices = presets.filter(p => p >= range.low && p <= range.high)
 
   let headline: string, detail: string
   if (status === "preview") {
     headline = cue ? `Strong tap on rep ${cue}` : `No strong tap at ${target}%`
-    detail = cue ? `Preview · ${Math.round(cueRep!.drop)}% speed loss · ${target}% target` : `Preview · ${reps.length} reps stay under ${target}% loss`
+    detail = cue ? `Preview · ${Math.round(cueRep!.drop)}% speed loss · ${target}% target` : noCueDetail
   } else if (reached) {
     headline = `Strong tap on rep ${cue}`
     detail = `${Math.round(cueRep!.drop)}% speed loss · ${target}% target`
   } else if (status === "done") {
     headline = "No strong tap this set"
-    detail = `Speed loss peaked at ${Math.round(peak)}% · ${target}% target`
+    detail = noCueDetail
   } else {
     headline = "Light tap on every rep"
     detail = `Strong tap at ${target}% speed loss`
@@ -274,7 +286,7 @@ export function Demo({ motion }: { motion: boolean }) {
           <div className="demo-intro">
             <p className="eyebrow"><span className="signal"/>Live demo</p>
             <h2 id="demo-title">Load the bar. <em>See when you slow down.</em></h2>
-            <p className="description">Adjust the weight and see when Repvel would tap your wrist.</p>
+            <p className="description">Change the weight to see when your Watch would tap during a simulated set.</p>
           </div>
 
           <div className="weight" role="group" aria-labelledby="weight-label">
@@ -303,12 +315,12 @@ export function Demo({ motion }: { motion: boolean }) {
           <div id="demo-settings" className={"settings" + (settings ? " open" : "")}>
             <label className="control">
               <span><span>Bench press max</span><output>{max} lb</output></span>
-              <input className="range" type="range" min={135} max={405} step={5} value={max} aria-valuetext={max + " pounds"}
+              <input aria-label="Bench press max" className="range" type="range" min={135} max={405} step={5} value={max} aria-valuetext={max + " pounds"}
                 style={fill(max, 135, 405)} onChange={e => changeMax(e.currentTarget.valueAsNumber)}/>
             </label>
             <label className="control">
               <span><span>Speed loss target</span><output>{target}%</output></span>
-              <input className="range" type="range" min={minTarget} max={maxTarget} step={1} value={target} aria-valuetext={target + " percent"}
+              <input aria-label="Speed loss target" className="range" type="range" min={minTarget} max={maxTarget} step={1} value={target} aria-valuetext={target + " percent"}
                 style={fill(target, minTarget, maxTarget)} onChange={e => changeTarget(e.currentTarget.valueAsNumber)}/>
             </label>
           </div>
@@ -325,7 +337,7 @@ export function Demo({ motion }: { motion: boolean }) {
           </div>
           <div className="aside">
             <button type="button" className="another" onClick={another}><Shuffle size={14} aria-hidden="true"/>Try a different day</button>
-            <p className="caveat">Illustrative. A simplified model of a fictional lifter, not a prediction of your strength or what’s safe to lift.</p>
+            <p className="caveat">This fictional lifter’s results can’t predict your strength or what’s safe to lift.</p>
           </div>
         </div>
 

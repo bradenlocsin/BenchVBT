@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 
 export const origin = "https://repvel.app"
 export const supportEmail = "support@repvel.app"
+export const privacyEmail = "privacy@repvel.app"
 
 export function pageMetadata(path: string, title: string, description: string): Metadata {
   const url = origin + path

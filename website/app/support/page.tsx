@@ -1,6 +1,6 @@
 import { SiteLink } from "../identity"
 import { InfoPage } from "../info-page"
-import { pageMetadata, supportEmail } from "../site"
+import { pageMetadata, privacyEmail, supportEmail } from "../site"
 
 export const metadata = pageMetadata("/support", "Repvel Support", "Get help with beta access, Apple Watch setup, recorded sets and waitlist requests.")
 
@@ -31,7 +31,7 @@ export default function Support() {
       </>,
     },
     {
-      id: "data", label: "Waitlist and data requests", content: <p>To leave the waitlist, <a href={`mailto:${supportEmail}?subject=Remove%20me%20from%20the%20waitlist`}>request removal</a> from the address you used to sign up. The <SiteLink href="/privacy#removal">privacy policy</SiteLink> explains how to remove training data from your devices.</p>,
+      id: "data", label: "Waitlist and data requests", content: <p>To leave the waitlist, <a href={`mailto:${privacyEmail}?subject=Remove%20me%20from%20the%20waitlist`}>request removal</a> from the address you used to sign up. The <SiteLink href="/privacy#removal">privacy policy</SiteLink> explains how to remove training data from your devices.</p>,
     },
   ]}/>
 }

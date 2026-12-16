@@ -86,6 +86,12 @@ export function Barbell({ weight, reducedMotion: forced = false, hold = false, i
   useEffect(() => { engine?.configure({ reducedMotion }) }, [engine, reducedMotion])
   useEffect(() => { engine?.configure({ timeScale }) }, [engine, timeScale])
 
+  // The static plate summary is ready immediately. Let the chart play even
+  // when this device cannot start WebGL or load the renderer.
+  useEffect(() => {
+    if (failed && !hold) latest.current.onSettled?.(platesFor(weight))
+  }, [failed, hold, weight])
+
   const stack = platesFor(weight)
   const description = label ?? `Olympic barbell loaded to ${weight} pounds: ${stack.length ? stack.join(", ") + " pound plates" : "no plates"} on each side`
   return (

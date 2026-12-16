@@ -2,13 +2,9 @@
 
 ## Beta readiness · current priority · 2026-12-15
 
-[Website](../website/LAUNCH.md) · Dec 15. Domain registered, MX verified, [support](../website/app/site.ts) inbound test passed. Next — verify branded replies. Hosting access and privacy review pending.
+[Website](../website/LAUNCH.md) · Dec 15. [repvel.app](https://repvel.app) live. Demo cue, sliders and fallback fixed. Desktop, mobile, 35% cue, HTTPS, www, mail DNS, D1 schema, lint, types, 17 tests, build and local signup passed. Next — confirm removal workflow before a live signup test.
 
-[Live demo](../website/app/demo.tsx) · 2026-12-15 — Phase 1 barbell integrated with bench playback ([bench](../website/lib/bench.ts)), draggable target, once-per-visit autoplay (cue ≈6.4 s). Load-independent [simulation](../website/lib/velocity.ts); reference set unchanged. Engine loads near the section; `/barbell-preview` 404s in production. Six viewports checked in dev and build. Lint, types, 16 tests, build and launch check passed. Uncommitted, unpublished.
-
-Next — Owner review of the integrated demo before commit or publication.
-
-[Project settings](../project.yml) fixed unsigned phone and standalone Watch archives. [Archive check](../scripts/check_testflight_archive.py) passed with [offline privacy information](../Shared/PrivacyView.swift) and rejected a simulated double-app layout. Enrollment, signing, upload, public privacy URL and paired installation pending.
+[Project settings](../project.yml) fixed unsigned phone and standalone Watch archives. [Archive check](../scripts/check_testflight_archive.py) passed with [offline privacy information](../Shared/PrivacyView.swift) and rejected a simulated double-app layout. [Privacy](https://repvel.app/privacy) live. Enrollment, signing, upload and paired installation pending.
 
 Next — After enrollment confirm team access to the existing identifiers and HealthKit. Create and validate a signed BenchVBTPhone archive using the [packaging instructions](repvel-1.7.md).
 

@@ -17,7 +17,8 @@ export function analyze(speeds: readonly number[], target: number) {
     if (reached && cue === null) cue = index + 1
     return { speed, index, number: index + 1, best, drop, pairedDrop, mean, cue: cue === index + 1 }
   })
-  return { reps, cue, best }
+  const peak = reps.reduce((highest, rep) => Math.max(highest, rep.drop), 0)
+  return { reps, cue, best, peak }
 }
 
 // Illustrative bench simulation for the website demo. A simplified model of a

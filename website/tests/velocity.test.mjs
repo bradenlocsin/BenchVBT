@@ -82,6 +82,16 @@ test('a higher target moves the cue later or removes it', () => {
   }
 })
 
+test('a single crossing can raise peak loss without triggering a strong tap', () => {
+  const { speeds } = simulate(315, 280)
+  const report = analyze(speeds, 35)
+  assert.equal(Math.round(report.peak), 38)
+  assert.equal(report.cue, null)
+  assert.ok(report.reps.at(-1).pairedDrop < 35)
+  assert.equal(analyze(speeds, 30).cue, 5)
+  assert.equal(analyze([], 35).peak, 0)
+})
+
 test('plates per side add up to the load', () => {
   assert.deepEqual(plates(225), [45, 45])
   assert.deepEqual(plates(190), [45, 25, 2.5])

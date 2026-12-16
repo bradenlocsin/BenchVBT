@@ -1,6 +1,33 @@
 # Repvel website launch
 
-Checked December 15, 2026. The checkout contains the site and its database migration. The original hosted URL required a login. The selected Sites account could not resolve the project in [the manifest](.openai/hosting.json). This checkout has not been published.
+December 15, 2026. [Public v1](https://repvel.greenchime8192.chatgpt.site) uses the [current manifest](.openai/hosting.json), Sites source commit `0741e07e9049bed79d226747bd54f1aad8626e1c`. Signed-out pages, assets and D1 table verified. Lint, types, 17 tests, build and local signup passed. Old project `appgprj_6b2042e10be48191bd611f3865a584bd` returned 401 at its URL and was unavailable here. Keep its source and any signups separate.
+
+[repvel.app](https://repvel.app) and [www.repvel.app](https://www.repvel.app) are active with HTTPS. The [Worker](worker/index.ts) redirects www to the apex with HTTP 308, preserving path and query. Public page, metadata, sitemap, image and redirect checks passed. The production waitlist rejected invalid input and ignored a filled bot field as expected. Inserts and duplicate handling were tested in temporary local D1 only.
+
+## Simulator checks
+
+The [live demo](https://repvel.app/#demo) rendered on desktop and at 390 × 844. Menu navigation, pause, resume and the expanded phone controls worked. With the default 315 lb max and 20% target, 225 lb produced 11 simulated reps with the first strong tap on rep 6. At 275 lb the set had six reps with a tap on rep 5. At 280 lb and a 35% target, loss reached 38% without meeting the two-rep rule. The [demo](app/demo.tsx) now explains that result. These are illustrative checks of the default simulation, independent of hardware validation.
+
+## Domain records
+
+[Porkbun DNS](https://kb.porkbun.com/article/231-how-to-add-dns-records-on-porkbun) points the apex to A records `162.159.143.30` and `172.66.3.26`, with `www` CNAME `custom-domains.chatgpt.site` (TTL 300). Keep the ownership TXT records at `_openai-site-verification` and `_cf-custom-hostname` for both hosts. Use [Sites](https://learn.chatgpt.com/docs/sites/managing-a-site) for current values. Check mail DNS after any web DNS changes.
+
+Prefer reverting to a working deployment for recovery. The pre-launch state was a parked apex ALIAS to `pixie.porkbun.com` (TTL 600) and no explicit www entry, with the existing parking wildcard. Restoring parking takes the site offline.
+
+## Mail
+
+Verified December 15, 2026 in [Zoho Mail](https://mail.zoho.com/) and with an independent sender. One Zoho Mail Free mailbox serves all four public addresses on repvel.app. Incoming messages now go to Zoho. The original Gmail inbox retains its previous mail.
+
+| Address | Purpose |
+| --- | --- |
+| support@repvel.app | Primary mailbox, product support |
+| beta@repvel.app | Beta questions and invitations |
+| hello@repvel.app | General inquiries |
+| privacy@repvel.app | Privacy and removal requests |
+
+All four received mail. Each reply automatically selected its matching From address with display name Repvel, reached the external inbox and passed SPF and DKIM. Select the intended sender when composing a new message. Check [Send Mail As](https://www.zoho.com/mail/help/dynamic-from-address.html) if any address is missing. Setup verification did not authorize future outreach.
+
+Porkbun hosts DNS. Preserve the three MX records (10 mx.zoho.com, 20 mx2.zoho.com, 50 mx3.zoho.com), the single root SPF TXT (`v=spf1 include:zohomail.com ~all`), Zoho verification TXT and DKIM TXT at `zmail._domainkey`. Keep any other verification or authentication records. Avoid resetting to registrar defaults, enabling forwarding or replacing nameservers during web changes. Use [Zoho Admin](https://mailadmin.zoho.com/) for current values. Keep credentials, private addresses and message contents out of source control.
 
 ## Reproduce the local checks
 
@@ -16,20 +43,9 @@ node scripts/check-launch.mjs
 
 The last command starts the built Worker on loopback, migrates a temporary D1 database, checks the pages and signup behavior, then removes its temporary state. For manual inspection, see the local D1 setup and preview commands in [README](README.md). Use fictional addresses in local tests.
 
-## Before making the site public
+## Future releases
 
-1. Find Repvel in its original ChatGPT workspace. Verify that the project ID matches the manifest and compare the hosted source with the local changes before publishing. Check whether there are existing signups. Preserve any existing database and avoid overwriting newer work. If the project cannot be recovered, use a new private Sites project with owner approval, keeping the original checkout and project identity intact.
-2. Use a server-backed deployment with a D1 binding named `DB`. The [signup handler](app/api/waitlist/route.ts) needs the [beta_signups migration](drizzle/0000_chemical_vampiro.sql). Confirm the migration is applied once. Uploading only static assets would leave signup unusable. Check that the owner can review signups and handle removal requests privately.
-3. Confirm ownership of the domain in the registrar account. Verify the [contact and origin](app/site.ts). If the origin changes, update [robots.txt](public/robots.txt), [sitemap.xml](public/sitemap.xml) and [the checks](scripts/check-launch.mjs) together.
-4. Configure [email forwarding](https://kb.porkbun.com/article/10-how-to-set-up-email-forwarding-service) for the public support address. Test from a separate sender. Check the reply address before answering users. Forwarding alone only handles incoming mail.
-5. Review [support](app/support/page.tsx) and [privacy](app/privacy/page.tsx) against the release build and actual provider settings. Confirm the waitlist removal process, deletion when the beta ends, and support-message retention. Record the review date on the policy. See [Apple’s privacy guidelines](https://developer.apple.com/app-store/review/guidelines/#privacy).
-6. Obtain the owner’s approval for the public audience, registration of the custom domains and DNS changes. Keep the previous deployed version and DNS values available for rollback.
-
-## Connect and verify
-
-- Verify that the selected project permits public access and custom domains. Publish the tested version with public access after approval. Check the generated address while signed out. A login page blocks launch.
-- Follow [Sites custom domain setup](https://learn.chatgpt.com/docs/sites/managing-a-site). Add `repvel.app` and copy the exact records shown into [Porkbun DNS](https://kb.porkbun.com/article/231-how-to-add-dns-records-on-porkbun). Preserve mail records and unrelated verification records. Refresh the domain status until DNS and HTTPS are active.
-- Set up an HTTPS-capable permanent redirect from `www.repvel.app` to the root domain, preserving the path and query. A DNS alias on its own does not redirect a browser.
-- Run `node scripts/check-launch.mjs --live` for read-only checks. Test the phone menu, sample replay, FAQ, report download, privacy link, contact link and return to the waitlist while signed out.
-- With approval, submit one controlled test address twice. Check that only one entry exists, then remove just that test entry. Signup stores the address and time. Invitations are sent separately.
-- If the public flow fails, pause recruiting, restore the previous version or access setting as appropriate, and preserve the waitlist. Avoid rerunning migrations or deleting the database.
+1. Compare the hosted version and the [manifest](.openai/hosting.json) before editing. Deploy only the website using the current Sites project. Preserve the server-side D1 binding `DB` and [beta_signups](drizzle/0000_chemical_vampiro.sql). Keep signup details out of Git. Avoid reapplying migrations.
+2. Review [support](app/support/page.tsx) and [privacy](app/privacy/page.tsx) against actual app and provider behavior. Keep [contact and origin](app/site.ts), robots.txt and sitemap.xml in sync. Confirm the process for removal requests and end-of-beta deletion.
+3. Run local checks above. After approval and publication, run `node scripts/check-launch.mjs --live` for read-only checks. Check the mobile menu, simulator and waitlist while signed out. Preserve the database during any rollback.
+4. For an end-to-end production signup check, first confirm permission and a way to delete the test entry. Use one controlled address twice, verify one record and remove only that record. Invitations are separate.
