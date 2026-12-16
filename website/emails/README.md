@@ -118,4 +118,4 @@ The waitlist form promises: "We’ll only use your email to contact you about th
 - **Web fonts in other clients.** Apple Mail on macOS loaded Geist and Instrument Serif on 2026-12-16 even though the font files have no `Access-Control-Allow-Origin` header. Other clients use the fallbacks, which are designed to be the intended look.
 - **Classic Outlook for Windows** gets square corners and Segoe UI. No VML is used.
 - **The hidden preheader** is common practice but conflicts with Google's "don't hide content" guidance. The filler entities are untested in Yahoo and Zoho.
-- **Hosted assets.** `repvel-icon-96.png` must be deployed to `https://repvel.app/assets/email/` before the new template sends. Until then the header shows only the wordmark.
+- **Hosted assets.** `repvel-icon-96.png` is live at `https://repvel.app/assets/email/` since `ee759f6`. Keep any new email asset deployed before the email that uses it sends.
