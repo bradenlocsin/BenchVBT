@@ -1,0 +1,21 @@
+#!/bin/sh
+# Local preview only. No network, clipboard writes or account changes.
+set -eu
+root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+case "${1-}" in
+  '') file=Docs/NOW.md ;;
+  --brief) file=Docs/marketing/BRIEF.md ;;
+  --recovery) exec python3 "$root/scripts/repvel_checkpoint.py" show ;;
+  --usage) exec python3 "$root/scripts/repvel_checkpoint.py" refresh ;;
+  -h|--help) echo 'Usage: scripts/repvel-context [--brief|--recovery|--usage]'; exit 0 ;;
+  *) echo 'Usage: scripts/repvel-context [--brief|--recovery|--usage]' >&2; exit 2 ;;
+esac
+if [ ! -f "$root/$file" ]; then
+  echo "Missing $file in this checkout." >&2
+  exit 1
+fi
+if [ "$file" = Docs/NOW.md ]; then
+  git -C "$root" status --short --branch
+  printf '\n'
+fi
+cat "$root/$file"
