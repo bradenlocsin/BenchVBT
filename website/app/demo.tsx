@@ -1,86 +1,456 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Pause, Play, RotateCcw, Vibrate } from "lucide-react"
-import { analyze, sample } from "@/lib/velocity"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react"
+import { ChevronDown, Minus, Pause, Play, Plus, RotateCcw, Shuffle, SlidersHorizontal } from "lucide-react"
+import { Barbell } from "@/components/barbell/Barbell"
+import type { BarbellEngine } from "@/components/barbell/engine"
+import { analyze, loadRange, plates, simulate } from "@/lib/velocity"
+import { barHeight, completedAt } from "@/lib/bench"
+
+type Status = "preview" | "playing" | "paused" | "done"
+type Speed = 1 | 2 | 3
+type Rep = ReturnType<typeof analyze>["reps"][number]
+const presets = [135, 155, 185, 205, 225, 245, 275, 295, 315, 335, 365, 385, 405]
+const minTarget = 15, maxTarget = 40
+// The first strong tap holds the set briefly so it registers at 3×.
+const cueHold = 1.2
+const fill = (value: number, low: number, high: number) => ({ "--fill": (value - low) / Math.max(1, high - low) * 100 + "%" }) as CSSProperties
 
 export function Demo({ motion }: { motion: boolean }) {
+  const [max, setMax] = useState(315)
+  const [load, setLoad] = useState(225)
+  const [seed, setSeed] = useState(1)
   const [target, setTarget] = useState(20)
-  const { reps, cue } = useMemo(() => analyze(sample, target), [target])
-  const [end, setEnd] = useState(10)
-  const [playing, setPlaying] = useState(false)
-  const [inspect, setInspect] = useState<number | null>(null)
-  const current = reps[(inspect ?? end) - 1]
-  const last = end === reps.length
-  const reached = cue !== null && end >= cue
-  const goalSpeed = reps[end - 1].best * (1 - target / 100)
-  const playLabel = playing ? "Pause" : last ? "Replay set" : "Continue"
+  const [speed, setSpeed] = useState<Speed>(3)
+  const [status, setStatus] = useState<Status>("preview")
+  const [done, setDone] = useState(0)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [adjusted, setAdjusted] = useState<string | null>(null)
+  const [settings, setSettings] = useState(false)
+  const [near, setNear] = useState(false)
+  const [hold, setHold] = useState(true)
+  const [stack, setStack] = useState<string | null>(null)
+  const [queued, setQueued] = useState(false)
+  const [flash, setFlash] = useState(0)
 
+  const set = useMemo(() => simulate(max, load, seed), [max, load, seed])
+  const report = useMemo(() => analyze(set.speeds, target), [set, target])
+  const { reps, cue } = report
+  const range = loadRange(max)
+  const loaded = stack === plates(load).join()
+  // Without motion there is no entrance: plates appear and nothing autoplays.
+  const held = hold && motion
+
+  const section = useRef<HTMLElement>(null)
+  const engine = useRef<BarbellEngine | null>(null)
+  const clock = useRef(0)
+  const doneRef = useRef(0)
+  const holding = useRef(0)         // real seconds left in the cue hold
+  const cueShown = useRef(false)    // the strong tap has played in this run
+  const offscreen = useRef(false)   // paused by scrolling away, not by the visitor
+  const auto = useRef<"waiting" | "running" | "off">("waiting")
+  const live = useRef({ set, cue, speed, motion, status })
+  useEffect(() => { live.current = { set, cue, speed, motion, status } })
+
+  // Prepare the renderer as the section approaches, start once it is in view.
   useEffect(() => {
-    if (!playing) return
-    if (end === reps.length) { setPlaying(false); return }
-    const timer = window.setTimeout(() => setEnd(n => Math.min(n + 1, reps.length)), 1000)
-    return () => window.clearTimeout(timer)
-  }, [playing, end, reps.length])
+    const el = section.current!
+    const approach = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setNear(true); approach.disconnect() }
+    }, { rootMargin: "900px 0px" })
+    const view = new IntersectionObserver(([e]) => {
+      const ratio = e.intersectionRatio
+      if (ratio >= 0.45) {
+        if (auto.current === "waiting") {
+          auto.current = live.current.motion ? "running" : "off"
+          setHold(false)
+          if (live.current.motion) setQueued(true)
+        } else if (offscreen.current && live.current.status === "paused") {
+          offscreen.current = false
+          setStatus("playing")
+        }
+      } else if (ratio < 0.12 && live.current.status === "playing") {
+        offscreen.current = true
+        setStatus("paused")
+      }
+    }, { threshold: [0, 0.12, 0.45, 0.7] })
+    approach.observe(el)
+    view.observe(el)
+    const hidden = () => {
+      if (document.hidden && live.current.status === "playing") { offscreen.current = true; setStatus("paused") }
+    }
+    document.addEventListener("visibilitychange", hidden)
+    return () => { approach.disconnect(); view.disconnect(); document.removeEventListener("visibilitychange", hidden) }
+  }, [])
+
+  // A queued play starts once the plates on the bar match the weight.
+  function settled(stack: number[]) {
+    const now = stack.join()
+    setStack(now)
+    if (queued && now === plates(load).join()) {
+      setQueued(false)
+      begin(0)
+    }
+  }
+
+  function begin(from: number) {
+    clock.current = from
+    const count = completedAt(set, from)
+    doneRef.current = count
+    cueShown.current = cue !== null && count >= cue
+    holding.current = 0
+    offscreen.current = false
+    setDone(count)
+    setSelected(null)
+    setStatus("playing")
+  }
+
+  // Playback: one clock drives the bar and the rep count. React renders only
+  // when a rep reaches lockout.
+  useEffect(() => {
+    if (status !== "playing") return
+    const bar = engine.current
+    if (motion) bar?.setPlayback(true)
+    let frame = 0, timer = 0, before = performance.now()
+    const complete = (count: number) => {
+      const { cue } = live.current
+      for (let n = doneRef.current + 1; n <= count; n++) {
+        const strong = cue === n && !cueShown.current
+        if (strong) {
+          cueShown.current = true
+          holding.current = cueHold
+          setFlash(f => f + 1)
+        }
+        if (live.current.motion) bar?.signal(strong ? "cue" : "rep")
+      }
+      doneRef.current = count
+      setDone(count)
+    }
+    const finish = () => {
+      setStatus("done")
+      bar?.setPlayback(false)
+    }
+    if (!motion) {
+      // Reduced motion steps through whole reps with the bar held at lockout.
+      const step = () => {
+        const { set, speed } = live.current
+        const next = Math.min(set.reps.length, doneRef.current + 1)
+        clock.current = set.reps[next - 1]?.top ?? 0
+        complete(next)
+        if (next >= set.reps.length) finish()
+        else timer = window.setTimeout(step, 1100 / speed)
+      }
+      timer = window.setTimeout(step, 400)
+      return () => window.clearTimeout(timer)
+    }
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - before) / 1000)
+      before = now
+      const { set, speed } = live.current
+      if (holding.current > 0) holding.current = Math.max(0, holding.current - dt)
+      else clock.current = Math.min(set.duration, clock.current + dt * speed)
+      bar?.setLift(barHeight(set, clock.current))
+      const count = completedAt(set, clock.current)
+      if (count > doneRef.current) complete(count)
+      if (clock.current >= set.duration && holding.current <= 0) finish()
+      else frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [status, motion])
+
+  // Any control the visitor touches takes over from the automatic demo.
+  function interact() {
+    if (auto.current === "waiting") { auto.current = "off"; setHold(false) }
+    if (auto.current === "running") auto.current = "off"
+    setQueued(false)
+  }
+
+  // A new set to show: stop playback, bring the bar to lockout, preview.
+  function reset() {
+    engine.current?.toRest()
+    engine.current?.setPlayback(false)
+    clock.current = 0
+    doneRef.current = 0
+    cueShown.current = false
+    offscreen.current = false
+    setDone(0)
+    setSelected(null)
+    setStatus("preview")
+  }
+
+  function changeLoad(value: number) {
+    interact()
+    const next = Math.min(range.high, Math.max(range.low, Math.round(value / 5) * 5))
+    setAdjusted(null)
+    if (next === load) return
+    setLoad(next)
+    reset()
+  }
+  function changeMax(value: number) {
+    interact()
+    const limits = loadRange(value)
+    const next = Math.min(limits.high, Math.max(limits.low, load))
+    setMax(value)
+    setAdjusted(next !== load ? `Weight changed to ${next} lb to stay within 60–90% of the max` : null)
+    if (next !== load) setLoad(next)
+    reset()
+  }
+  function changeTarget(value: number) {
+    interact()
+    setTarget(Math.min(maxTarget, Math.max(minTarget, Math.round(value))))
+  }
+  function another() {
+    interact()
+    setSeed(seed + 1)
+    reset()
+  }
 
   function playback() {
-    setInspect(null)
-    if (playing) { setPlaying(false); return }
-    if (last) setEnd(1)
-    setPlaying(true)
+    interact()
+    if (status === "playing") { setStatus("paused"); return }
+    if (!loaded) { setQueued(true); return }
+    if (status === "paused") {
+      // After inspecting a rep, continue from the last completed lockout.
+      if (selected !== null && doneRef.current) clock.current = set.reps[doneRef.current - 1].top
+      setSelected(null)
+      offscreen.current = false
+      setStatus("playing")
+      return
+    }
+    reset()
+    begin(0)
+  }
+
+  // Choosing a rep pauses on it. Later reps scrub forward to that lockout;
+  // earlier ones are inspected without discarding the rest of the set.
+  function pick(number: number) {
+    interact()
+    if (!loaded && status === "preview") return
+    if (selected === number) { setSelected(null); return }
+    const rep = set.reps[number - 1]
+    // A finished set stays finished: inspecting it offers a replay, not a resume.
+    if (status === "done") { setSelected(number); return }
+    if (number > doneRef.current) {
+      clock.current = rep.top
+      doneRef.current = number
+      cueShown.current = cue !== null && number >= cue
+      setDone(number)
+    }
+    engine.current?.setLift(1)
+    setSelected(number)
+    setStatus("paused")
+  }
+
+  const label = status === "playing" ? "Pause" : status === "paused" ? "Resume" : status === "done" ? "Replay set" : "Play set"
+  const icon = status === "playing" ? <Pause size={18} fill="currentColor"/> : status === "done" ? <RotateCcw size={18}/> : <Play size={18} fill="currentColor"/>
+  const shown = selected ?? done
+  const current = shown ? reps[shown - 1] : null
+  const reached = cue !== null && done >= cue
+  const cueRep = cue ? reps[cue - 1] : null
+  const peak = reps.length ? Math.max(...reps.map(r => r.drop)) : 0
+  const share = Math.round(load / max * 100)
+  const choices = presets.filter(p => p >= range.low && p <= range.high)
+
+  let headline: string, detail: string
+  if (status === "preview") {
+    headline = cue ? `Strong tap on rep ${cue}` : `No strong tap at ${target}%`
+    detail = cue ? `Preview · ${Math.round(cueRep!.drop)}% speed loss · ${target}% target` : `Preview · ${reps.length} reps stay under ${target}% loss`
+  } else if (reached) {
+    headline = `Strong tap on rep ${cue}`
+    detail = `${Math.round(cueRep!.drop)}% speed loss · ${target}% target`
+  } else if (status === "done") {
+    headline = "No strong tap this set"
+    detail = `Speed loss peaked at ${Math.round(peak)}% · ${target}% target`
+  } else {
+    headline = "Light tap on every rep"
+    detail = `Strong tap at ${target}% speed loss`
   }
 
   return (
-    <section id="demo" className="band demo" aria-labelledby="demo-title">
-      <div className="wrap demo-layout reveal">
-        <div className="demo-text">
-          <p className="eyebrow"><span className="signal"/>Live demo</p>
-          <h2 id="demo-title">When would <br/><em>you feel it?</em></h2>
-          <p className="description">Adjust your target. Replay the set to see when your watch would tap.</p>
-          <div className="target">
-            <div><label htmlFor="target-slider">Speed loss target</label><output htmlFor="target-slider">{target}%</output></div>
-            <input id="target-slider" type="range" min="15" step="1" max="40" value={target} aria-valuetext={target+" percent"}
-              style={{backgroundSize: ((target - 15) * 4) + "% 100%"}}
-              onChange={e => setTarget(e.currentTarget.valueAsNumber)}/>
-            <div className="scale"><span>15%</span><span>40%</span></div>
+    <section ref={section} id="demo" className="band demo" aria-labelledby="demo-title">
+      <div className="wrap demo-grid reveal">
+        <div className="demo-side">
+          <div className="demo-intro">
+            <p className="eyebrow"><span className="signal"/>Live demo</p>
+            <h2 id="demo-title">Load the bar. <em>See when you slow down.</em></h2>
+            <p className="description">Adjust the weight and see when Repvel would tap your wrist.</p>
+          </div>
+
+          <div className="weight" role="group" aria-labelledby="weight-label">
+            <div className="weight-head">
+              <span id="weight-label">Weight on bar</span>
+              <span className="share">{share}% of max</span>
+            </div>
+            <div className="weight-row">
+              <button type="button" className="step" aria-label="5 pounds lighter" disabled={load <= range.low} onClick={() => changeLoad(load - 5)}><Minus size={18}/></button>
+              <output htmlFor="weight-slider" aria-live="polite"><b>{load}</b><span> lb</span></output>
+              <button type="button" className="step" aria-label="5 pounds heavier" disabled={load >= range.high} onClick={() => changeLoad(load + 5)}><Plus size={18}/></button>
+            </div>
+            <input id="weight-slider" className="range" type="range" min={range.low} max={range.high} step={5} value={load}
+              aria-label="Weight on bar" aria-valuetext={`${load} pounds, ${share}% of max`} style={fill(load, range.low, range.high)}
+              onChange={e => changeLoad(e.currentTarget.valueAsNumber)}/>
+            {adjusted ? <p className="note" role="status">{adjusted}</p> : choices.length > 1 && (
+              <div className="presets" aria-label="Quick loads">
+                {choices.map(p => <button type="button" key={p} aria-pressed={p === load} onClick={() => changeLoad(p)}>{p}</button>)}
+              </div>
+            )}
+          </div>
+
+          <button type="button" className="settings-toggle" aria-expanded={settings} aria-controls="demo-settings" onClick={() => setSettings(!settings)}>
+            <SlidersHorizontal size={16} aria-hidden="true"/><span>Max {max} lb · Target {target}%</span><ChevronDown size={16} aria-hidden="true"/>
+          </button>
+          <div id="demo-settings" className={"settings" + (settings ? " open" : "")}>
+            <label className="control">
+              <span><span>Bench press max</span><output>{max} lb</output></span>
+              <input className="range" type="range" min={135} max={405} step={5} value={max} aria-valuetext={max + " pounds"}
+                style={fill(max, 135, 405)} onChange={e => changeMax(e.currentTarget.valueAsNumber)}/>
+            </label>
+            <label className="control">
+              <span><span>Speed loss target</span><output>{target}%</output></span>
+              <input className="range" type="range" min={minTarget} max={maxTarget} step={1} value={target} aria-valuetext={target + " percent"}
+                style={fill(target, minTarget, maxTarget)} onChange={e => changeTarget(e.currentTarget.valueAsNumber)}/>
+            </label>
+          </div>
+
+          <div className="play">
+            <button type="button" className="button primary play-main" onClick={playback} aria-describedby="demo-status">
+              {queued ? <><span className="spinner" aria-hidden="true"/>Loading plates</> : <>{icon}{label}</>}
+            </button>
+            <div className="speeds" role="radiogroup" aria-label="Playback speed">
+              {([1, 2, 3] as const).map(s => (
+                <button type="button" key={s} role="radio" aria-checked={speed === s} onClick={() => { interact(); setSpeed(s) }}>{s}×</button>
+              ))}
+            </div>
+          </div>
+          <div className="aside">
+            <button type="button" className="another" onClick={another}><Shuffle size={14} aria-hidden="true"/>Try a different day</button>
+            <p className="caveat">Illustrative. A simplified model of a fictional lifter, not a prediction of your strength or what’s safe to lift.</p>
           </div>
         </div>
-        <div className="meter">
-          <div className="meter-head">
-            <div><div className="sub">Sample set</div><h3>Bench press <span>225 lb</span></h3></div>
-            <button className="button quiet replay" type="button" onClick={playback}>
-              {playing ? <Pause size={16}/> : last ? <RotateCcw size={16}/> : <Play size={16}/>} {playLabel}
-            </button>
+
+        <div className="demo-stage">
+          <div className="stage">
+            {flash > 0 && reached && motion && <span className="glow" key={"g" + flash} aria-hidden="true"/>}
+            {near ? (
+              <Barbell weight={load} hold={held} intro={motion} reducedMotion={!motion}
+                onEngine={e => {
+                  engine.current = e
+                  if (e) setStack(e.stack.join())
+                  if (e && process.env.NODE_ENV !== "production") (window as unknown as { __barbell?: BarbellEngine }).__barbell = e
+                }}
+                onSettled={settled}
+                label={`Barbell loaded to ${load} pounds`}/>
+            ) : <div className="barbell"/>}
           </div>
-          <div className="readings" aria-live="off">
-            <div><small>Rep</small><strong>{current.number}<span> / 10</span></strong></div>
-            <div><small>Speed</small><strong>{current.speed.toFixed(2)}<span> m/s</span></strong></div>
-            <div><small>Loss</small><strong>{Math.round(current.drop)}<span>%</span></strong></div>
+
+          <dl className={"readouts" + (selected !== null ? " inspecting" : "")}>
+            <div><dt>{selected !== null ? `Rep ${selected} selected` : "Rep"}</dt>
+              <dd><b key={"r" + shown}>{shown || "–"}</b><span> / {reps.length}</span></dd></div>
+            <div><dt>Speed</dt><dd><b key={"s" + shown}>{current ? current.speed.toFixed(2) : "–"}</b><span> m/s</span></dd></div>
+            <div className={current?.cue ? "hit" : ""}><dt>Loss</dt><dd><b key={"l" + shown + "-" + target}>{current ? Math.round(current.drop) : "–"}</b><span>%</span></dd></div>
+          </dl>
+
+          <Chart set={set} reps={reps} done={done} selected={selected} status={status} target={target}
+            onPick={pick} onTarget={changeTarget}/>
+
+          <div id="demo-status" className={"status" + (reached || (status === "preview" && cue) ? " reached" : "") + (status === "preview" ? " preview" : "")} role="status">
+            <span className="pulse" aria-hidden="true" key={"p" + flash}><i/><i/><i/></span>
+            <div><strong>{headline}</strong><span>{detail}</span></div>
           </div>
-          <div className="chart" role="group" aria-label="Select a rep to inspect its speed and loss" onPointerLeave={() => setInspect(null)}>
-            <div className="rule" aria-hidden="true" style={{bottom: goalSpeed / .72 * 100 + "%"}}/>
-            {reps.map(rep => {
-              const hit = rep.cue && rep.number <= end
-              const selected = current.number === rep.number
-              return <button type="button" key={rep.index} className={"chart-slot" + (hit ? " cue" : "") + (selected ? " chosen" : "") + (rep.number > end ? " future" : "")}
-                aria-pressed={selected}
-                aria-label={"Rep " + rep.number + ", " + rep.speed.toFixed(2) + " meters per second, " + Math.round(rep.drop) + "% loss" + (rep.cue ? ", first target cue" : "")}
-                onPointerEnter={e => { if (e.pointerType === "mouse" && !playing && rep.number <= end) setInspect(rep.number) }}
-                onClick={() => { setInspect(null); setPlaying(false); setEnd(rep.number) }}>
-                <span className="bar" style={{height: (rep.speed / .72 * 100) + "%"}}/>
-                <span className="number">{rep.number}</span>
-              </button>
-            })}
-          </div>
-          <div className="explain">
-            <p className={"cue-copy" + (reached ? " triggered" : "")} role="status">
-              <Vibrate size={19} className={motion && cue === end ? "ring" : ""} aria-hidden="true"/>
-              {reached ? "First target cue on rep " + cue : "Target not reached yet"}
-            </p>
-            <p>The latest rep and the last two reps’ average must both fall {target}% below your best speed so far.</p>
-          </div>
+
+          <details className="demo-how">
+            <summary>How the tap works</summary>
+            <p>Every counted rep gets a light tap. Repvel compares each rep with the fastest rep so far. The strong tap comes when this rep and the average of the last two are both at least {target}% slower, so one slow reading can’t set it off. On the watch, it plays as three strong pulses. This page only shows it.</p>
+          </details>
         </div>
       </div>
     </section>
+  )
+}
+
+function Chart({ set, reps, done, selected, status, target, onPick, onTarget }: {
+  set: ReturnType<typeof simulate>; reps: Rep[]; done: number; selected: number | null
+  status: Status; target: number; onPick: (n: number) => void; onTarget: (t: number) => void
+}) {
+  const plot = useRef<HTMLDivElement>(null)
+  const [hover, setHover] = useState<number | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const grab = useRef(0)  // pointer offset from the line, so grabbing never jumps
+  // The scale is fixed for the whole set, so bars never rescale while playing.
+  const top = Math.ceil(Math.max(0.3, ...set.speeds) * 1.12 * 20) / 20
+  const columns = Math.max(8, reps.length)
+  const shown = selected ?? done
+  // The line sits at the target below the fastest rep established so far.
+  const best = status === "preview" ? (reps.at(-1)?.best ?? 0) : shown ? reps[shown - 1].best : (reps[0]?.speed ?? 0)
+  const line = best * (1 - target / 100)
+  const y = (speed: number) => (1 - speed / top) * 100
+
+  function drag(e: PointerEvent<HTMLDivElement>) {
+    const box = plot.current!.getBoundingClientRect()
+    const speed = (1 - (e.clientY - grab.current - box.top) / box.height) * top
+    if (best > 0) onTarget((1 - speed / best) * 100)
+  }
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.shiftKey ? 5 : 1
+    const moves: Record<string, number> = { ArrowUp: -step, ArrowRight: -step, ArrowDown: step, ArrowLeft: step, PageUp: -5, PageDown: 5 }
+    if (e.key in moves) { e.preventDefault(); onTarget(target + moves[e.key]) }
+    if (e.key === "Home") { e.preventDefault(); onTarget(minTarget) }
+    if (e.key === "End") { e.preventDefault(); onTarget(maxTarget) }
+  }
+  const tipRep = hover ? reps[hover - 1] : null
+  return (
+    <div className={"velocity" + (status === "preview" ? " previewing" : "")}>
+      <div className="plot" ref={plot}>
+        <div className="bars" role="group" aria-label="Rep speeds. Select a rep to inspect it." onPointerLeave={() => setHover(null)}>
+          {Array.from({ length: columns }, (_, i) => {
+            const rep = reps[i]
+            if (!rep) return <span key={i} className="slot empty" aria-hidden="true"/>
+            const complete = rep.number <= done
+            const classes = ["slot", complete ? "complete" : "pending", rep.cue ? "cue" : "", selected === rep.number ? "selected" : ""].join(" ")
+            return (
+              <button type="button" key={i} className={classes}
+                aria-pressed={selected === rep.number}
+                aria-label={`Rep ${rep.number}, ${rep.speed.toFixed(2)} meters per second, ${Math.round(rep.drop)}% speed loss${rep.cue ? ", first strong tap" : ""}${complete ? "" : ", not played yet"}`}
+                onPointerEnter={e => { if (e.pointerType === "mouse") setHover(rep.number) }}
+                onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setHover(rep.number) }} onBlur={() => setHover(null)}
+                onClick={() => onPick(rep.number)}>
+                <span className="track" style={{ height: 100 - y(rep.speed) + "%" }}><span className="fill"/></span>
+                {(columns <= 14 || rep.number % 2 === 1 || rep.cue) && <span className="num">{rep.number}</span>}
+              </button>
+            )
+          })}
+        </div>
+        {line > 0 && (
+          <div className={"threshold" + (dragging ? " dragging" : "")} style={{ top: y(line) + "%" }}>
+            <span className="rule" aria-hidden="true"/>
+            <div className="handle" role="slider" tabIndex={0} aria-orientation="vertical"
+              aria-label="Speed loss target. Move the line up for a smaller loss or down for a larger one."
+              aria-valuemin={minTarget} aria-valuemax={maxTarget} aria-valuenow={target} aria-valuetext={target + "% speed loss"}
+              onPointerDown={e => {
+                e.preventDefault()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                const box = plot.current!.getBoundingClientRect()
+                grab.current = e.clientY - (box.top + y(line) / 100 * box.height)
+                setDragging(true)
+              }}
+              onPointerMove={e => { if (dragging) drag(e) }}
+              onPointerUp={e => { e.currentTarget.releasePointerCapture(e.pointerId); setDragging(false) }}
+              onPointerCancel={() => setDragging(false)}
+              onKeyDown={key}>
+              <span className="knob" aria-hidden="true"/>
+              <span className="tag">{target}% loss</span>
+            </div>
+          </div>
+        )}
+        {tipRep && (
+          <div className={"tip" + (tipRep.index / columns > 0.6 ? " left" : "")} style={{ left: (tipRep.index + 0.5) / columns * 100 + "%", top: y(tipRep.speed) + "%" }} aria-hidden="true">
+            <strong>Rep {tipRep.number} · {tipRep.speed.toFixed(2)} m/s</strong>
+            <span>{Math.round(tipRep.drop)}% below fastest{tipRep.cue ? " · first strong tap" : ""}</span>
+          </div>
+        )}
+      </div>
+      <p className="axis" aria-hidden="true"><span>Rep speed, m/s</span><span>{status === "preview" ? "Preview" : `${done} of ${reps.length} reps`}</span></p>
+    </div>
   )
 }

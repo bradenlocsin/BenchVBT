@@ -1,0 +1,25 @@
+.bp{min-height:100svh;display:grid;align-content:center;justify-items:center;gap:28px;padding:32px 20px;
+  background:radial-gradient(ellipse 60% 55% at 55% 42%,#0d2229 0%,#09141a 45%,var(--bg) 80%)}
+.bp-stage{width:min(100%,620px);aspect-ratio:16/10;transition:width .3s}
+.bp-stage.large{width:calc(100% + 40px);margin:0 -20px;aspect-ratio:auto;height:min(74svh,52vw)}
+.barbell{position:relative;width:100%;height:100%}
+.barbell canvas{display:block;width:100%;height:100%;
+  --edge-x:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+  --edge-y:linear-gradient(180deg,transparent,#000 7%,#000 93%,transparent);
+  -webkit-mask-image:var(--edge-x),var(--edge-y);-webkit-mask-composite:source-in;
+  mask-image:var(--edge-x),var(--edge-y);mask-composite:intersect}
+.barbell-fallback{position:absolute;inset:0;display:grid;place-items:center;color:var(--copy);font-family:var(--mono)}
+.bp-panel{width:min(100%,620px);display:grid;gap:16px;color:var(--copy);font-size:.9rem}
+.bp-readout{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+.bp-readout strong{font-size:2.4rem;font-weight:520;letter-spacing:-.04em;color:var(--paper);font-variant-numeric:tabular-nums}
+.bp-readout strong span,.bp-readout p span{color:var(--dim);font-size:.9rem;font-weight:400}
+.bp-readout p{font-family:var(--mono);font-size:.85rem}
+.bp-row{display:flex;align-items:center;gap:12px}
+.bp-row input[type=range]{flex:1;accent-color:var(--mint)}
+.bp-row button,.bp-presets button{border:1px solid #2c3a43;border-radius:8px;min-height:34px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;color:var(--paper)}
+.bp-presets{display:flex;flex-wrap:wrap;gap:6px}
+.bp-presets button{font-family:var(--mono);font-size:.8rem;color:var(--copy)}
+.bp-presets button[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
+.bp-toggles{flex-wrap:wrap;gap:16px;font-size:.82rem}
+.bp-toggles label{display:inline-flex;gap:6px;align-items:center}
+@media(max-width:600px){.bp-stage,.bp-stage.large{aspect-ratio:4/3.4;height:auto}}

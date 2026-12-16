@@ -1,3 +1,9 @@
+// Vinext's client navigation fails in this production bundle. Full page
+// navigation also keeps section links usable before React has hydrated.
+export function SiteLink(props: React.ComponentPropsWithoutRef<"a">) {
+  return <a {...props} />
+}
+
 export function Mark() {
   return (
     <svg viewBox="0 0 108 90" width="36" height="30" fill="#2ee0ad" aria-hidden="true">
@@ -11,5 +17,19 @@ export function Mark() {
 }
 
 export function Brand() {
-  return <a className="brand" href="#overview" aria-label="Repvel home"><Mark />Repvel</a>
+  return <SiteLink className="brand" href="/#overview" aria-label="Repvel home"><Mark />Repvel</SiteLink>
+}
+
+export function Footer() {
+  return (
+    <footer className="wrap footer">
+      <Brand />
+      <span>© 2026 Repvel</span>
+      <nav aria-label="Footer">
+        <SiteLink href="/privacy">Privacy</SiteLink>
+        <SiteLink href="/support">Support</SiteLink>
+      </nav>
+      <a href="#top">Back to top ↑</a>
+    </footer>
+  )
 }

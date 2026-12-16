@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react"
 import { Check, LoaderCircle } from "lucide-react"
+import { SiteLink } from "./identity"
 import { Current } from "./current"
 
 export function Waitlist({ motion }: { motion: boolean }) {
@@ -40,8 +41,8 @@ export function Waitlist({ motion }: { motion: boolean }) {
           </div>
         ) : (
           <>
-            <p className="description">Join the beta waitlist for Apple Watch and iPhone.</p>
-            <form onSubmit={submit}>
+            <p className="description">Join the beta waitlist. You’ll need watchOS 26+ and iOS 26+.</p>
+            <form method="post" action="/api/waitlist" onSubmit={submit}>
               <label className="sr" htmlFor="email">Email address</label>
               <input ref={email} autoComplete="email" placeholder="Email address" type="email" name="email" id="email" required maxLength={254}
                 aria-describedby="purpose" aria-invalid={state === "invalid"} onInput={() => {
@@ -52,9 +53,9 @@ export function Waitlist({ motion }: { motion: boolean }) {
                 {state === "sending" ? <><LoaderCircle className="spin" size={16} />Joining…</> : "Join waitlist"}
               </button>
             </form>
-            <p className="fineprint" id="purpose">We’ll only use your email to contact you about the Repvel beta.</p>
+            <p className="fineprint" id="purpose">We’ll only use your email to contact you about the Repvel beta. <SiteLink href="/privacy#website">Privacy policy</SiteLink></p>
             {state === "invalid" && <p role="alert">Check your email address and try again.</p>}
-            {state === "failed" && <p role="alert">We couldn’t confirm your spot. Please try again.</p>}
+            {state === "failed" && <p role="alert">We couldn’t confirm your spot. Please try again or <SiteLink href="/support">contact support</SiteLink>.</p>}
           </>
         )}
       </div>

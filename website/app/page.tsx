@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from "react"
 import { Download, Vibrate, ChartNoAxesColumn, Watch, Plus, MoveHorizontal } from "lucide-react"
-import { Brand } from "./identity"
+import Image from "next/image"
+import { Footer } from "./identity"
 import { Hero, Navigation } from "./hero"
 import { Demo } from "./demo"
 import { Waitlist } from "./waitlist"
@@ -13,11 +14,31 @@ const questions = [
   ["What does the tap mean?", "A short tap marks a counted rep. A stronger pattern means you reached your chosen speed loss target. The cue can’t predict a failed rep or tell you whether another rep is safe."],
   ["Which lifts can I track?", "Bench press is the main lift. Squat, deadlift, overhead press, lat pulldown, rows, T-bar rows and curls are in testing. Speed loss cues are available on bench press and squat. The others show rep speed."],
   ["Can I fix a missed or assisted rep?", "Yes. Correct a set on either device and mark an attempt as missed, failed, spotted or counted by mistake. Repvel keeps the original speed readings. A rep you add manually has no measured speed."],
-  ["Where can I download Repvel?", "Repvel is in development. Join the waitlist for an email when beta spots open. You can try the sample set here without signing up."],
+  ["Where can I download Repvel?", "Repvel is in development. Join the waitlist for an email when beta spots open. You can try the bench simulation here without signing up."],
 ] as const
 
-// Replace the empty frame with a native <video controls playsInline> and
-// captions when the owner's clip is available. No placeholder media request.
+function Comparison() {
+  const last = [0.54, 0.57, 0.52, 0.48, 0.43]
+  const today = [0.63, 0.65, 0.60, 0.56, 0.58]
+  return (
+    <figure className="comparison">
+      <div className="sub">Sample comparison</div>
+      <h3>Bench press <span>185 lb × 5</span></h3>
+      <div className="compare-key"><span>Last session</span><span>Today</span></div>
+      <div className="compare-plot" role="img" aria-label="Five paired bars. First rep speed rose from 0.54 to 0.63 meters per second. All five reps were faster today.">
+        {today.map((speed, i) => (
+          <div key={i}>
+            <i style={{ height: last[i] / .8 * 100 + "%" }} />
+            <i style={{ height: speed / .8 * 100 + "%" }} />
+            <small>{i+1}</small>
+          </div>
+        ))}
+      </div>
+      <figcaption>First rep <strong>0.54 → <b>0.63 m/s</b></strong></figcaption>
+    </figure>
+  )
+}
+
 function HowItWorks() {
   return (
     <section id="how" className="band how" aria-labelledby="how-title">
@@ -31,10 +52,7 @@ function HowItWorks() {
             <div><ChartNoAxesColumn aria-hidden="true"/><div><h3>Compare your next set</h3><p>See how your first rep moved the last time you lifted that weight, right on your iPhone.</p></div></div>
           </div>
         </div>
-        <figure className="footage">
-          <div className="video-slot" aria-hidden="true"><i/><i/><i/><i/></div>
-          <figcaption><span>Bench press</span><span>Demo video coming soon</span></figcaption>
-        </figure>
+        <Comparison />
       </div>
     </section>
   )
@@ -72,7 +90,7 @@ function Reports({ motion }: { motion: boolean }) {
         <figure className="example">
           <div className="tilt" ref={frame} onPointerMove={move} onPointerDown={move} onPointerCancel={center} onPointerLeave={center} onPointerUp={center}>
             <div className="card">
-              <img loading="lazy" decoding="async" draggable={false} alt="Sample bench press report. 225 pounds for 10 reps, best speed 0.65 meters per second and final speed loss 75 percent." src="/assets/Repvel-Story.png" width="1080" height="1920"/>
+              <Image unoptimized loading="lazy" decoding="async" draggable={false} alt="Sample bench press report. 225 pounds for 10 reps, best speed 0.65 meters per second and final speed loss 75 percent." src="/assets/Repvel-Story.png" width="1080" height="1920"/>
             </div>
           </div>
           {motion && <figcaption><MoveHorizontal size={16} aria-hidden="true"/>Drag to tilt</figcaption>}
@@ -136,7 +154,7 @@ export default function Home() {
     try { localStorage.setItem("repvel-motion", motion ? "off" : "on") } catch {}
   }
   return (
-    <div className={motion ? "site moving" : "site still"}>
+    <div id="top" className={motion ? "site moving" : "site still"}>
       <a className="skip" href="#main">Skip navigation</a>
       <Navigation />
       <main id="main">
@@ -147,7 +165,7 @@ export default function Home() {
         <FAQ/>
         <Waitlist motion={motion}/>
       </main>
-      <footer className="wrap footer"><Brand/><span>© 2026 Repvel</span><a href="#overview">Back to top</a></footer>
+      <Footer />
     </div>
   )
 }

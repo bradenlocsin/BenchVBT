@@ -1,17 +1,11 @@
 import type { Metadata } from "next"
 import "./globals.css"
-
-const title = "Repvel — Rep speed on Apple Watch"
-const description = "Track your bench press on Apple Watch. Feel when your reps slow down, compare sets on iPhone and share a set report."
-
-const origin = "https://repvel.tropic45.chatgpt.site"
-const preview = { url: origin + "/assets/repvel-social.png", width: 1200, height: 630, alt: "Repvel rep speed on Apple Watch" }
+import { pageMetadata } from "./site"
 
 export const metadata: Metadata = {
-  title, description,
+  ...pageMetadata("/", "Repvel — Rep speed on Apple Watch",
+    "Estimate bench press rep speed with Apple Watch. Feel a tap when you slow down, compare sets on iPhone and try an illustrative bench simulation."),
   icons: { icon: "/favicon.svg" },
-  openGraph: { type: "website", title, description, siteName: "Repvel", images: [preview] },
-  twitter: { card: "summary_large_image", title, description, images: [preview.url] },
 }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

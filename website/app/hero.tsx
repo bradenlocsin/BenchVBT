@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Image from "next/image"
 import { Activity, Menu, X, Pause, Play, Watch, Smartphone } from "lucide-react"
 import { sample, analyze } from "@/lib/velocity"
 import { Brand } from "./identity"
@@ -54,7 +55,7 @@ function WatchModel({ repIndex, motion }: { repIndex: number; motion: boolean })
     <div className="watch-scene" role="img" aria-label="Animated sample of a 225 pound bench press set on Apple Watch">
       <div className="watch-mount">
         <div className="watch-body">
-          <img width={1254} height={1254} fetchPriority="high" src="/assets/watch.webp" alt="" draggable={false} />
+          <Image unoptimized width={1254} height={1254} fetchPriority="high" src="/assets/watch.webp" alt="" draggable={false} />
           <svg className="watch-ui" viewBox="0 0 1254 1254" aria-hidden="true" fill="#fff">
             <g transform="matrix(.974 .067 -.12 1 246 199)">
               <g transform="translate(167 68) scale(.53)">
@@ -126,7 +127,7 @@ export function Hero({ motion, onMotion }: { motion: boolean; onMotion: () => vo
           <h1 id="headline">Know your<br/><em>rep speed.</em></h1>
           <p>Repvel estimates rep speed on your Apple Watch. Feel a tap when your bench press slows down and compare sets on your iPhone.</p>
           <div className="actions">
-            <a href="#waitlist" className="button primary">Join the beta</a>
+            <a href="#waitlist" className="button primary">Join waitlist</a>
             <a href="#demo" className="button quiet"><Activity size={19} aria-hidden="true"/>Try live demo</a>
           </div>
         </div>

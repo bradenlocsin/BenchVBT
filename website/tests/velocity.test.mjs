@@ -44,3 +44,76 @@ test('all available thresholds return exactly one first cue, in order', () => {
     last = cue
   }
 })
+
+import { simulate, timeline, plates, loadRange } from '../lib/velocity.ts'
+
+test('a heavier load for the same max gives fewer, slower reps and an earlier cue', () => {
+  const light = simulate(315, 190), heavy = simulate(315, 250)
+  assert.ok(heavy.speeds.length < light.speeds.length)
+  assert.ok(heavy.speeds[0] < light.speeds[0])
+  assert.ok(heavy.reps.at(-1).top - heavy.reps.at(-1).up > light.reps[0].top - light.reps[0].up)
+  assert.ok(analyze(heavy.speeds, 20).cue < analyze(light.speeds, 20).cue)
+})
+
+test('simulated sets repeat for a seed, vary between seeds and stay in range', () => {
+  assert.deepEqual(simulate(275, 205, 3).speeds, simulate(275, 205, 3).speeds)
+  const sets = [1, 2, 3, 4, 5].map(seed => simulate(275, 205, seed).speeds.join())
+  assert.ok(new Set(sets).size > 1)
+  for (let max = 135; max <= 405; max += 30) {
+    const { low, high } = loadRange(max)
+    for (const load of [low, high]) {
+      const { speeds, reps, duration } = simulate(max, load, 7)
+      assert.ok(speeds.length >= 1 && speeds.length <= 20)
+      assert.ok(speeds.every(v => v >= .2 && v < 1.1))
+      assert.ok(reps.every((r, i) => r.down < r.bottom && r.bottom < r.up && r.up < r.top && r.top < r.end && (!i || r.down === reps[i - 1].end)))
+      assert.ok(duration > reps.at(-1).top)
+    }
+  }
+})
+
+test('a higher target moves the cue later or removes it', () => {
+  const { speeds } = simulate(315, 225)
+  let last = 0
+  for (let goal = 15; goal <= 40; goal++) {
+    const { cue } = analyze(speeds, goal)
+    if (cue === null) { last = Infinity; continue }
+    assert.ok(cue >= last)
+    last = cue
+  }
+})
+
+test('plates per side add up to the load', () => {
+  assert.deepEqual(plates(225), [45, 45])
+  assert.deepEqual(plates(190), [45, 25, 2.5])
+  assert.equal(plates(45).length, 0)
+  assert.equal(timeline([]).duration, 0)
+})
+
+test('the reference set at 315 lb max and 225 lb stays the same', () => {
+  const { speeds } = simulate(315, 225)
+  const report = analyze(speeds, 20)
+  assert.equal(speeds.length, 11)
+  assert.equal(report.cue, 6)
+  assert.equal(speeds[5], .47)
+  assert.equal(Math.round(report.reps[5].drop), 23)
+  assert.equal(analyze(speeds, 40).cue, 9)
+})
+
+test('changing the weight keeps the same lifter and moves the set smoothly', () => {
+  for (const seed of [1, 2, 3, 4, 5]) for (const max of [185, 245, 315, 405]) {
+    const { low, high } = loadRange(max)
+    let before = null
+    for (let load = low; load <= high; load += 5) {
+      const set = simulate(max, load, seed)
+      if (before) {
+        assert.ok(set.speeds[0] <= before.speeds[0], `first rep at ${load} of ${max}, seed ${seed}`)
+        assert.ok(set.speeds.length <= before.speeds.length, `reps at ${load} of ${max}, seed ${seed}`)
+      }
+      before = set
+    }
+  }
+  assert.deepEqual(simulate(315, 205).speeds, simulate(315, 205).speeds)
+  const set = simulate(315, 225).speeds.join()
+  for (let goal = 15; goal <= 40; goal++) analyze(simulate(315, 225).speeds, goal)
+  assert.equal(simulate(315, 225).speeds.join(), set)
+})
