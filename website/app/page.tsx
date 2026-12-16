@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState, type PointerEvent } from "react"
-import { Download, Vibrate, ChartNoAxesColumn, Watch, Plus, MoveHorizontal } from "lucide-react"
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react"
+import { Activity, Download, Vibrate, ChartNoAxesColumn, Plus, MoveHorizontal } from "lucide-react"
 import Image from "next/image"
 import { Footer } from "./identity"
 import { Hero, Navigation } from "./hero"
@@ -17,24 +17,39 @@ const questions = [
   ["Where can I download Repvel?", "Repvel is in development. Join the waitlist for an email when beta spots open. You can try the bench simulation here without signing up."],
 ] as const
 
+// Illustrative numbers only. The headline percentage is computed from them.
+const lastWeek = [0.50, 0.48, 0.45, 0.42, 0.38]
+const thisWeek = [0.60, 0.58, 0.55, 0.51, 0.46]
+const gain = Math.round((thisWeek[0] / lastWeek[0] - 1) * 100)
+const scale = 0.7
+
 function Comparison() {
-  const last = [0.54, 0.57, 0.52, 0.48, 0.43]
-  const today = [0.63, 0.65, 0.60, 0.56, 0.58]
+  const week = (name: string, speeds: number[], now = false) => (
+    <div className={now ? "now" : undefined}>
+      <dt>{name}</dt>
+      <dd><span>225 lb × {speeds.length}</span><strong>{speeds[0].toFixed(2)}<i> m/s</i></strong><small>first rep</small></dd>
+    </div>
+  )
   return (
     <figure className="comparison">
-      <div className="sub">Sample comparison</div>
-      <h3>Bench press <span>185 lb × 5</span></h3>
-      <div className="compare-key"><span>Last session</span><span>Today</span></div>
-      <div className="compare-plot" role="img" aria-label="Five paired bars. First rep speed rose from 0.54 to 0.63 meters per second. All five reps were faster today.">
-        {today.map((speed, i) => (
-          <div key={i}>
-            <i style={{ height: last[i] / .8 * 100 + "%" }} />
-            <i style={{ height: speed / .8 * 100 + "%" }} />
-            <small>{i+1}</small>
+      <div className="compare-head"><span className="sub">Bench press</span><span className="sub">Illustrative</span></div>
+      <dl className="weeks">
+        {week("Last week", lastWeek)}
+        {week("This week", thisWeek, true)}
+      </dl>
+      <div className="compare-plot" role="img" aria-label={`Five reps each week. The first rep rose from ${lastWeek[0].toFixed(2)} to ${thisWeek[0].toFixed(2)} meters per second, ${gain}% faster. Every rep was faster this week.`}>
+        {thisWeek.map((speed, i) => (
+          <div key={i} className={i ? undefined : "first"} style={{ "--i": i } as CSSProperties}>
+            <i style={{ height: lastWeek[i] / scale * 100 + "%" }} />
+            <i style={{ height: speed / scale * 100 + "%" }} />
+            <small>{i + 1}</small>
           </div>
         ))}
       </div>
-      <figcaption>First rep <strong>0.54 → <b>0.63 m/s</b></strong></figcaption>
+      <figcaption>
+        <span className="compare-key"><span>Last week</span><span>This week</span></span>
+        <strong><b>+{gain}%</b> faster</strong>
+      </figcaption>
     </figure>
   )
 }
@@ -44,12 +59,14 @@ function HowItWorks() {
     <section id="how" className="band how" aria-labelledby="how-title">
       <div className="wrap how-layout reveal">
         <div>
-          <p className="eyebrow"><span className="signal"/>How it works</p>
-          <h2 id="how-title">From the <em>first rep.</em></h2>
+          <p className="eyebrow"><span className="signal"/>Why rep speed</p>
+          <h2 id="how-title">Same weight. Same reps. <em>Different story.</em></h2>
+          <p className="description">You benched 225 for five reps last week. You did it again today. Your workout log looks identical. But today, the same weight moved {gain}% faster.</p>
+          <p className="description aside-copy">When sleep, warm-up and technique are similar, a faster bar at the same weight can be an early sign you’re getting stronger.</p>
           <div className="steps">
-            <div><Watch aria-hidden="true"/><div><h3>Start on your watch</h3><p>Choose bench press, enter the weight and start your set. Repvel estimates rep speed from wrist motion.</p></div></div>
-            <div><Vibrate aria-hidden="true"/><div><h3>Feel the slowdown</h3><p>A light tap counts a rep. A stronger tap tells you when you’ve reached your speed loss target.</p></div></div>
-            <div><ChartNoAxesColumn aria-hidden="true"/><div><h3>Compare your next set</h3><p>See how your first rep moved the last time you lifted that weight, right on your iPhone.</p></div></div>
+            <div><ChartNoAxesColumn aria-hidden="true"/><div><h3>See progress between personal records</h3><p>Compare your first rep with the last time you lifted that weight, right on your iPhone.</p></div></div>
+            <div><Activity aria-hidden="true"/><div><h3>Recognize fatigue as your reps slow down</h3><p>Repvel estimates each rep’s speed from your Apple Watch’s motion sensors, so you can watch a set wind down.</p></div></div>
+            <div><Vibrate aria-hidden="true"/><div><h3>Feel a tap at your speed loss target</h3><p>A light tap counts each rep. A stronger tap means you’ve slowed by the amount you chose.</p></div></div>
           </div>
         </div>
         <Comparison />

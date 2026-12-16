@@ -79,7 +79,7 @@ export function plateGeometry(spec: PlateSpec): PlateGeometry {
   const shade = points.map(p => {
     if (p.x < R - edge * 1.6) return 1
     const s = THREE.MathUtils.smoothstep(Math.abs(p.y) / t, 0.45, 1)
-    return 1 - 0.42 * s
+    return 1 - 0.5 * s
   })
   const colors = new Float32Array(rubber.attributes.position.count * 3)
   for (let i = 0; i < colors.length / 3; i++) colors.fill(shade[i % points.length], i * 3, i * 3 + 3)

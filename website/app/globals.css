@@ -143,25 +143,42 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .steps svg{margin-top:2px;color:var(--mint);width:24px;height:24px;stroke-width:1.6}
 .steps p,details p{color:var(--copy);line-height:1.65;font-size:1rem;letter-spacing:-.012em}
 .steps p{max-width:42ch;margin-top:6px}
-.comparison{width:100%;padding:clamp(20px,3vw,43px);background:radial-gradient(ellipse at 90% 15%,#10343788,transparent 68%),#0c151d;
+.comparison{width:100%;padding:clamp(22px,3vw,43px);background:radial-gradient(ellipse at 90% 15%,#10343788,transparent 68%),#0c151d;
   border:1px solid #24353f;border-radius:22px;box-shadow:0 24px 70px #0003}
-.comparison h3,.comparison figcaption,.compare-key,.compare-key span{display:flex;align-items:center}
-.comparison h3,.comparison figcaption{justify-content:space-between;gap:10px}
-.comparison h3{margin:9px 0 22px}
-.comparison h3 span,.compare-key,.comparison figcaption{color:var(--copy)}
-.compare-key{gap:22px;font-size:.87rem}
+.compare-head,.comparison figcaption,.compare-key,.compare-key span{display:flex;align-items:center}
+.compare-head,.comparison figcaption{justify-content:space-between;gap:10px}
+.compare-head .sub+.sub{color:var(--dim)}
+.weeks{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,2.4vw,36px);margin:clamp(18px,2.4vw,30px) 0 0}
+.weeks div{display:grid;gap:6px;padding-top:14px;border-top:1px solid #30404d}
+.weeks .now{border-top-color:#5bf0be80}
+.weeks dt{font:400 .74rem var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--dim)}
+.weeks .now dt{color:var(--mint)}
+.weeks dd{margin:0;display:grid;gap:2px}
+.weeks dd span{color:var(--copy);font-size:.95rem;font-variant-numeric:tabular-nums}
+.weeks strong{font-size:clamp(2rem,3.1vw,3rem);font-weight:520;letter-spacing:-.05em;line-height:1.1;font-variant-numeric:tabular-nums}
+.weeks strong i{font-style:normal;font-size:.42em;font-weight:400;letter-spacing:-.01em;color:var(--dim)}
+.weeks .now strong{color:var(--paper)}
+.weeks small{color:var(--dim);font-size:.85rem}
+.compare-plot{display:flex;height:clamp(130px,13vw,210px);margin:clamp(24px,3vw,38px) 0 44px;border-bottom:1px solid #30404d;
+  background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),#a1cdec12 calc(25% - 1px) 25%)}
+.compare-plot>div{display:flex;position:relative;flex:1;align-items:end;justify-content:center;gap:5%}
+.compare-plot i{width:23%;max-width:30px;border-radius:5px 5px 0 0;background:linear-gradient(#5a7f99,#2f4a62);opacity:.55;
+  transform-origin:bottom;transition:transform 1s cubic-bezier(.19,1,.22,1) calc(.2s + var(--i,0) * .07s)}
+.compare-plot i+i{background:linear-gradient(var(--mint),#23ac9a);opacity:.5;transition-delay:calc(.55s + var(--i,0) * .07s)}
+.compare-plot .first i{opacity:1}
+.compare-plot small{position:absolute;top:calc(100% + 9px);font: .85rem var(--mono);color:var(--dim)}
+.compare-plot .first small{color:var(--paper)}
+.moving .waiting .compare-plot i{transform:scaleY(0)}
+.comparison figcaption{border-top:1px solid var(--line);padding-top:18px;flex-wrap:wrap}
+.compare-key{gap:20px;font-size:.87rem;color:var(--copy)}
 .compare-key span{gap:8px}
 .compare-key span:before{content:"";width:10px;height:10px;border-radius:3px;background:#5685a7}
 .compare-key span+span:before{background:var(--mint)}
-.compare-plot{display:flex;height:clamp(145px,16vw,250px);margin:8px 0 46px;border-bottom:1px solid #30404d;
-  background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),#a1cdec15 calc(25% - 1px) 25%)}
-.compare-plot>div{display:flex;position:relative;flex:1;align-items:end;justify-content:center;gap:5%}
-.compare-plot i{width:23%;max-width:30px;border-radius:5px 5px 0 0;background:linear-gradient(#6899b8,#34516e)}
-.compare-plot i+i{background:linear-gradient(var(--mint),#23ac9a)}
-.compare-plot small{position:absolute;top:calc(100% + 9px);font: .85rem var(--mono);color:var(--copy)}
-.comparison figcaption{border-top:1px solid var(--line);padding-top:18px}
-.comparison strong{font-size:clamp(1rem,1.6vw,1.3rem);font-weight:500;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
-.comparison b{font-weight:inherit;color:var(--mint)}
+.comparison figcaption strong{font-size:clamp(1.05rem,1.6vw,1.3rem);font-weight:500;letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:var(--copy)}
+.comparison figcaption b{font-weight:520;color:var(--mint)}
+.how .description{max-width:40ch}
+.how .aside-copy{margin-top:14px;font-size:clamp(.98rem,1.1vw,1.06rem);color:var(--dim)}
+.how h2 em{display:block}
 .demo{background:radial-gradient(ellipse at 80% 65%,#0e344155,transparent 62%),#080f15}
 
 .reports{overflow:hidden;background:radial-gradient(ellipse 38% 75% at 29% 48%,#0d343f99,transparent)}
@@ -311,6 +328,11 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .compat{gap:10px}
   .compat span+span{padding-left:11px}
   .how-layout,.reports-layout,.faq-layout{grid-template-columns:100%;gap:48px}
+  /* The comparison follows the story, before the list of benefits. */
+  .how-layout{display:flex;flex-direction:column;align-items:stretch;gap:0}
+  .how-layout>div:first-child{display:contents}
+  .how .comparison{order:1;margin-top:34px}
+  .how .steps{order:2;margin-top:44px}
   .band{padding-block:76px}
   h2,.how h2,.reports h2{font-size:clamp(2.9rem,8.6vw,4.45rem)}
   .steps p,.description{max-width:50ch}
@@ -354,8 +376,8 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .footer>a:last-child{grid-row:1;grid-column:2;justify-self:end}
   .footer nav{grid-row:2;grid-column:2;justify-self:end}
   .footer span,.footer nav{font-size:.83rem}
-  .comparison h3{font-size:1.06rem}
   .comparison figcaption{font-size:.9rem}
+  .weeks strong{font-size:2rem}
 }
 @media(max-width:374px){
   :root{--gutter:17px}
@@ -395,7 +417,12 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .demo-intro .eyebrow{margin-bottom:14px}
 .demo h2{font-size:clamp(2.4rem,3.2vw,3.7rem)}
 .demo h2 em{display:block}
-.demo .description{margin-top:clamp(12px,1.8vh,20px);max-width:30ch}
+.demo .description{margin-top:clamp(12px,1.8vh,20px);max-width:32ch}
+.try-max{display:inline-flex;align-items:center;gap:7px;margin-top:10px;padding:6px 0;color:var(--mint);font-size:.95rem;font-weight:500;letter-spacing:-.01em}
+.try-max svg{transition:transform .2s}
+@media(hover:hover){.try-max:hover svg{transform:translateX(3px)}}
+.control.beckon>span>span,.control.beckon output{color:var(--mint);transition:color .3s}
+.control.beckon .range::-webkit-slider-thumb{box-shadow:0 0 0 1px #72d4b2,0 0 0 7px #5bf0be26,0 1px 13px #6ef9b780}
 .demo-side .settings{display:contents}
 .demo-side .settings .control:first-child{order:1}
 .demo-side .weight{order:2}
@@ -443,6 +470,11 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 }
 
 .demo-stage{display:flex;flex-direction:column;gap:clamp(8px,1.4vh,16px);min-width:0}
+.demo-next{display:flex;align-items:center;justify-content:space-between;gap:28px;margin-top:clamp(36px,5vh,64px);padding-top:clamp(28px,3.6vh,44px);border-top:1px solid var(--line)}
+.demo-next h3{font-size:clamp(1.6rem,2.3vw,2.3rem);font-weight:515;letter-spacing:-.05em;line-height:1.1}
+.demo-next h3 em{font-size:1.12em}
+.demo-next p{margin-top:8px;color:var(--copy);font-size:1.02rem;line-height:1.55;max-width:46ch}
+.demo-next .button{flex:none}
 .stage{position:relative;height:clamp(230px,36vh,420px);margin-inline:clamp(-40px,-2vw,0px)}
 .stage .barbell{position:relative;width:100%;height:100%}
 .stage canvas{display:block;width:100%;height:100%;
@@ -452,8 +484,8 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .barbell-fallback{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:4px;color:var(--copy)}
 .barbell-fallback strong{font-size:2.4rem;font-weight:520;letter-spacing:-.04em;color:var(--paper)}
 .stage .glow{position:absolute;inset:6% 8% 4% 34%;pointer-events:none;border-radius:50%;
-  background:radial-gradient(closest-side,#5bf0be26,transparent);opacity:0;animation:glow .9s ease-out 3}
-@keyframes glow{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
+  background:radial-gradient(closest-side,#5bf0be1f,transparent);opacity:0;animation:glow .45s ease-out 3}
+@keyframes glow{0%{opacity:0}20%{opacity:1}100%{opacity:0}}
 .readouts{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:12px;margin:0}
 .readouts div{display:grid;gap:2px;min-width:0}
 .readouts dt{font:400 .74rem var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--dim);white-space:nowrap;transition:color .25s}
@@ -461,6 +493,9 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .readouts dd b{display:inline-block;font-weight:inherit;min-width:1.3ch;animation:settle .32s ease-out}
 .readouts dd span{font-size:.5em;color:var(--dim);font-weight:400;letter-spacing:-.01em}
 .readouts .hit dd b{color:var(--mint)}
+.readouts .hit dt{color:var(--mint)}
+.moving .readouts .hit dd b{animation:settle .32s ease-out,lift .45s ease-out 3}
+@keyframes lift{0%{text-shadow:0 0 0 #5bf0be00}25%{text-shadow:0 0 18px #5bf0be80}100%{text-shadow:0 0 0 #5bf0be00}}
 .readouts.inspecting div:first-child dt{color:var(--mint)}
 @keyframes settle{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}
 
@@ -482,6 +517,14 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .slot.cue .num,.slot.selected .num{color:var(--mint)}
 .slot.selected .num{color:var(--paper)}
 .slot:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.slot .tap{position:absolute;left:50%;width:0;height:0;margin-bottom:9px;opacity:0;transition:opacity .3s}
+.slot .tap i,.slot .tap::before{position:absolute;left:-3.5px;top:-3.5px;width:7px;height:7px;border-radius:50%}
+.slot .tap i{background:var(--mint);box-shadow:0 0 10px #5bf0be80}
+.slot .tap::before{content:'';border:1px solid var(--mint);opacity:0}
+.slot.complete .tap{opacity:1}
+.previewing .slot .tap{opacity:.5}
+.moving .slot .tap.beat::before{animation:ring .45s ease-out 3}
+@keyframes ring{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(3.4)}}
 @media(hover:hover){.slot:not(.empty):hover .fill{filter:brightness(1.25)}}
 .threshold{position:absolute;left:0;right:0;height:0;z-index:2;pointer-events:none;transition:top .2s ease-out}
 .threshold.dragging{transition:none}
@@ -490,6 +533,10 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   pointer-events:auto;cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:22px}
 .handle .knob{width:14px;height:14px;border-radius:50%;background:var(--mint);border:3px solid #10302a;box-shadow:0 0 0 1px #72d4b2,0 0 12px #5bf0be66;transition:transform .15s}
 .handle .tag{min-width:62px;font:400 .78rem var(--mono);color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.handle .drag{position:absolute;right:2px;top:calc(50% + 13px);font:400 .66rem var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);
+  white-space:nowrap;pointer-events:none;transition:opacity .4s}
+.handle .drag::before{content:'↕';margin-right:5px;color:var(--mint);letter-spacing:0}
+.handle .drag.gone{opacity:0}
 .handle:focus-visible{outline:2px solid var(--mint);outline-offset:0}
 .dragging .knob,.handle:hover .knob{transform:scale(1.2)}
 .tip{position:absolute;z-index:3;transform:translate(-50%,calc(-100% - 12px));display:grid;gap:2px;padding:8px 11px;border-radius:10px;pointer-events:none;
@@ -499,19 +546,40 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 .tip span{color:var(--copy)}
 .axis{display:flex;justify-content:space-between;margin-top:28px;font:400 .72rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
 
-.status{display:flex;align-items:center;gap:14px;min-height:52px}
-.status strong{display:block;font-size:clamp(1.08rem,1.35vw,1.3rem);font-weight:530;letter-spacing:-.02em}
-.status span:not(.pulse){display:block;color:var(--copy);font-size:.92rem;font-variant-numeric:tabular-nums}
+.status{display:flex;align-items:flex-start;gap:12px;min-height:7.6rem}
+.status-copy{display:grid;gap:3px;min-width:0}
+.status strong{display:block;font-size:clamp(1.08rem,1.35vw,1.3rem);font-weight:530;letter-spacing:-.02em;text-wrap:balance}
+.status-copy>span{display:block;color:var(--copy);font-size:.92rem;line-height:1.5;font-variant-numeric:tabular-nums;max-width:58ch;text-wrap:pretty}
 .status.reached strong{color:var(--mint)}
-.status.preview strong{color:var(--paper)}
-.pulse{flex:none;display:flex;gap:4px}
-.pulse i{width:7px;height:7px;border-radius:50%;background:#43555f}
-.status.reached .pulse i{background:var(--mint)}
-.status.preview .pulse i{background:#5bf0be80}
-.status.reached:not(.preview) .pulse i{animation:beat .9s ease-out both}
-.status.reached:not(.preview) .pulse i:nth-child(2){animation-delay:.45s}
-.status.reached:not(.preview) .pulse i:nth-child(3){animation-delay:.9s}
-@keyframes beat{0%{transform:scale(1);box-shadow:0 0 0 0 #5bf0be90}30%{transform:scale(1.5)}100%{transform:scale(1);box-shadow:0 0 0 9px #5bf0be00}}
+.status.preview strong,.status.summary strong{color:var(--paper)}
+.haptic{flex:none;width:46px;height:46px;margin:-6px 0 0 -6px;overflow:visible}
+.haptic .case{fill:#0d161c;stroke:#4a5b66;stroke-width:1.3;transition:stroke .3s}
+.haptic .band{fill:#1a242b}
+.haptic .screen{fill:#17232b;transition:fill .3s}
+.haptic .crown{fill:#4a5b66}
+.haptic .waves path{stroke:var(--mint);opacity:0}
+.status.reached .haptic .case{stroke:#5bf0bea6}
+.status.reached .haptic .screen{fill:#5bf0be33}
+.status.reached:not(.preview) .haptic .screen{fill:#5bf0be59}
+.status.preview .haptic .case{stroke:#5bf0be59}
+.status.preview .haptic .screen{fill:#5bf0be14}
+/* Three strong taps, 0.45 s apart, in step with the rings on the bar. */
+.moving .status.reached:not(.preview) .haptic .watch{animation:buzz .45s ease-out 3;transform-origin:24px 24px}
+.moving .status.reached:not(.preview) .haptic .near{animation:wave .45s ease-out 3}
+.moving .status.reached:not(.preview) .haptic .far{animation:wave .45s .06s ease-out 3}
+@keyframes buzz{0%,40%,100%{transform:none}8%{transform:translateX(-1.1px)}16%{transform:translateX(1.1px)}24%{transform:translateX(-.7px)}32%{transform:translateX(.5px)}}
+@keyframes wave{0%{opacity:0}12%{opacity:.95}100%{opacity:0}}
+.suggest{display:inline-flex;align-items:center;gap:7px;justify-self:start;margin-top:7px;padding:7px 0;color:var(--mint);font-size:.94rem;font-weight:500;letter-spacing:-.01em}
+.suggest svg{transition:transform .2s}
+.targets{display:grid;gap:4px;margin-top:8px}
+.targets dl{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0}
+.targets dl div{display:flex;align-items:baseline;gap:9px}
+.targets dt{font:400 .74rem var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
+.targets dd{margin:0;font-size:.98rem;font-weight:520;color:var(--copy);font-variant-numeric:tabular-nums}
+.targets .now dt{color:var(--mint)}
+.targets .now dd{color:var(--paper)}
+.targets p{color:var(--copy);font-size:.88rem}
+@media(hover:hover){.suggest:hover svg{transform:translateX(3px)}}
 .demo-how summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;color:var(--copy);font-size:.9rem;padding:4px 0}
 .demo-how summary::-webkit-details-marker{display:none}
 .demo-how summary:before{content:'+';display:grid;place-items:center;width:18px;height:18px;border-radius:50%;border:1px solid #3c4b55;color:var(--mint);font:400 .8rem var(--mono)}
@@ -543,7 +611,11 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .demo .eyebrow{margin-bottom:6px}
   .demo .description{margin-top:6px;font-size:.98rem;line-height:1.4}
   .stage{height:clamp(190px,25svh,300px);margin-inline:calc(var(--gutter) * -1)}
-  .presets{display:none}
+  .presets{flex-wrap:nowrap;overflow-x:auto;margin-top:2px;scrollbar-width:none}
+  .presets button{flex:none;padding:5px 10px}
+  .try-max{margin-top:4px;font-size:.92rem}
+  .demo-next{flex-direction:column;align-items:stretch;gap:18px;margin-top:34px;padding-top:28px}
+  .demo-next .button{width:100%}
   .weight{gap:0;padding:0}
   .weight-row{margin-top:2px}
   .weight output{font-size:clamp(2.5rem,11vw,3.3rem)}
@@ -555,12 +627,14 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
   .plot{height:clamp(80px,10.5svh,130px)}
   .bars{right:96px}
   .axis{display:none}
-  .status{min-height:0}
+  .status{min-height:8.4rem;gap:10px}
   .status strong{font-size:1.04rem}
-  .status span:not(.pulse){font-size:.85rem}
+  .status-copy>span{font-size:.87rem}
+  .haptic{width:40px;height:40px;margin:-5px 0 0 -5px}
   .play-main{min-height:48px}
   .settings-toggle{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;margin-top:4px;padding:0 2px;border:0;border-top:1px solid var(--line);background:none;color:var(--copy);font-size:.92rem}
-  .settings-toggle span{flex:1;text-align:left;font-variant-numeric:tabular-nums}
+  .settings-toggle span{flex:1;text-align:left;color:var(--paper)}
+  .settings-toggle .values{flex:none;color:var(--copy);font-variant-numeric:tabular-nums}
   .settings-toggle svg{color:var(--mint);transition:transform .2s}
   .settings-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
   .demo-side .settings .control{display:none}
@@ -581,6 +655,9 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 }
 @media(prefers-reduced-motion:reduce){
   .slot .fill,.threshold,.readouts dd b{transition:none;animation:none}
-  .status .pulse i,.stage .glow{animation:none!important}
+  .stage .glow,.haptic *,.slot .tap::before{animation:none!important}
+  .handle .drag{transition:none}
 }
-.still .demo .readouts dd b,.still .demo .pulse i,.still .demo .glow{animation:none!important}
+.still .demo .readouts dd b,.still .demo .glow,.still .haptic *{animation:none!important}
+/* Without motion the tap is shown, not played: arcs held at rest. */
+.still .status.reached:not(.preview) .haptic .waves path{opacity:.55}

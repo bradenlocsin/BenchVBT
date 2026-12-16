@@ -4,6 +4,8 @@
 
 [repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Next — test alerts locally.
 
+Website education pass · Dec 15, committed locally on `repvel-1.7.1`, not pushed or deployed. Added why-rep-speed section, Watch cue payoff, dynamic set takeaway ([summary](../website/lib/summary.ts)), barbell polish and post-demo waitlist prompt. Lint, types, 23 tests, build and local launch check passed. Reduced motion, WebGL fallback and 320–1440 widths checked. Built preview via `website-build` in `.claude/launch.json` (port 8790). Production unchanged. Next — deploy only with owner approval, then run `node scripts/check-launch.mjs --live`.
+
 [Unsigned phone and standalone Watch archives](../project.yml) passed [checks](../scripts/check_testflight_archive.py) with [offline privacy](../Shared/PrivacyView.swift). Simulated double-app rejected. [Privacy](https://repvel.app/privacy) live. Enrollment, signing, upload and paired installation pending.
 
 Next — After enrollment confirm team access to the existing identifiers and HealthKit. Create and validate a signed BenchVBTPhone archive using the [packaging instructions](repvel-1.7.md).

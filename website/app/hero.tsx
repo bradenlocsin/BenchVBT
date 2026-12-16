@@ -9,7 +9,7 @@ import { Current } from "./current"
 
 const workout = analyze(sample, 20)
 const sections = [
-  ["overview", "Overview"], ["how", "How it works"], ["demo", "Live demo"], ["reports", "Share cards"], ["faq", "FAQ"]
+  ["overview", "Overview"], ["how", "Why speed"], ["demo", "Live demo"], ["reports", "Share cards"], ["faq", "FAQ"]
 ] as const
 
 export function Navigation() {
@@ -125,7 +125,7 @@ export function Hero({ motion, onMotion }: { motion: boolean; onMotion: () => vo
         <div className="hero-copy">
           <div className="eyebrow hero-label"><span className="signal"/><span>Velocity-based training</span></div>
           <h1 id="headline">Know your<br/><em>rep speed.</em></h1>
-          <p>Repvel estimates rep speed on your Apple Watch. Feel a tap when your bench press slows down and compare sets on your iPhone.</p>
+          <p>See the progress your workout log misses. Repvel estimates every rep’s speed on Apple Watch and taps your wrist when your bench press slows to your target.</p>
           <div className="actions">
             <a href="#waitlist" className="button primary">Join waitlist</a>
             <a href="#demo" className="button quiet"><Activity size={19} aria-hidden="true"/>Try live demo</a>

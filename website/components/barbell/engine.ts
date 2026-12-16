@@ -68,6 +68,7 @@ export class BarbellEngine {
   private jolt = { t: 1, amp: 0 }
   private lift = 1             // 1 at lockout, where plates load; 0 at the chest
   private settle?: { from: number; t: number; duration: number }
+  private lockout = { at: -1, amp: 0 }  // damped settle after a press locks out
   private reach = 0            // 0 framed for loading, 1 for bench playback
   private reachGoal = 0
   private shots?: { load: { position: THREE.Vector3; target: THREE.Vector3 }; lift: { position: THREE.Vector3; target: THREE.Vector3 } }
@@ -157,10 +158,10 @@ export class BarbellEngine {
     const sharp = this.renderer.capabilities.getMaxAnisotropy()
     knurled.anisotropy = sharp
     grooves.anisotropy = sharp
-    const shaftRough = this.keep(roughnessFrom(brushed(false), 0.4, 0.12, [1, 40]))
+    const shaftRough = this.keep(roughnessFrom(brushed(false), 0.64, 0.16, [1, 40]))
     const shaft = this.keep(new THREE.MeshPhysicalMaterial({
-      color: "#b4babf", metalness: 1, roughness: 1, roughnessMap: shaftRough,
-      normalMap: knurled, normalScale: new THREE.Vector2(1, 1),
+      color: "#a2a8ad", metalness: 1, roughness: 1, roughnessMap: shaftRough,
+      normalMap: knurled, normalScale: new THREE.Vector2(1.15, 1.15),
     }))
     const capMap = this.keep(endCap())
     const cap = this.keep(new THREE.MeshPhysicalMaterial({ map: capMap, metalness: 0.75, roughness: 0.36 }))
@@ -289,9 +290,23 @@ export class BarbellEngine {
   /** Bar height during bench playback: 1 at lockout, 0 at the chest. */
   setLift(value: number) {
     this.settle = undefined
+    const before = this.lift
     this.lift = clamp01(value)
+    // A press arriving at lockout carries a little momentum: the bar rises a
+    // fraction of a millimeter past it and settles. Lowering never does.
+    if (before < 0.985 && this.lift >= 1 && !this.reducedMotion) {
+      this.lockout = { at: performance.now(), amp: 0.0011 }
+      this.start()
+    }
     this.pose()
     if (!this.running) this.render()
+  }
+
+  private settling(now = performance.now()) {
+    if (this.lockout.at < 0) return 0
+    const t = (now - this.lockout.at) / 1000
+    if (t > 0.42) { this.lockout.at = -1; return 0 }
+    return this.lockout.amp * Math.exp(-t / 0.085) * Math.sin(t * Math.PI * 2 / 0.19)
   }
 
   /** Ease the bar back to lockout, where plates can be changed. */
@@ -472,7 +487,7 @@ export class BarbellEngine {
 
   private busy() {
     const committed = this.rack.filter(p => p.phase !== "leaving").map(p => p.w)
-    return this.busyPlates() || this.jolt.t < 0.25 || !!this.settle || this.reach !== this.reachGoal
+    return this.busyPlates() || this.jolt.t < 0.25 || !!this.settle || this.reach !== this.reachGoal || this.lockout.at >= 0
       || this.rings.some(r => r.active)
       || committed.length !== this.target.length || sharedPrefix(committed, this.target) !== this.target.length
   }
@@ -661,8 +676,11 @@ export class BarbellEngine {
     // Bench path: mostly vertical, drifting slightly toward the lifter's feet
     // at the chest.
     const down = 1 - this.lift
-    this.assembly.position.y = -down * benchTravel
+    this.assembly.position.y = -down * benchTravel + this.settling()
     this.assembly.position.z = down * benchTravel * 0.15
+    // The studio is close: as the bar travels, highlights slide around the
+    // steel instead of staying painted on, as they would under distant light.
+    this.scene.environmentRotation.x = down * 0.16
   }
 
   render() {
