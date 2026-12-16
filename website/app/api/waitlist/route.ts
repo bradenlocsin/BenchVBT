@@ -5,12 +5,15 @@ import { signups } from "@/db/schema"
 import { alertNewSignup } from "@/lib/signup-alert"
 import { passesTurnstile, turnstileEnabled } from "@/lib/turnstile"
 import { sendWelcomeEmail } from "@/lib/welcome-email"
+import { normalizeSource } from "@/lib/signup-source"
 
 const MAX_BODY = 4096
 
 const submission = z.object({
   email: z.string().trim().max(254).email().toLowerCase(),
   company: z.string().max(200).optional(),
+  // Cleaned below rather than rejected: a strange tag must never block a signup.
+  source: z.string().max(200).optional(),
   "cf-turnstile-response": z.string().max(2048).optional(),
 })
 
@@ -74,11 +77,12 @@ export async function POST(request: Request) {
   if (!(await passesTurnstile(parsed.data["cf-turnstile-response"], ip))) return result(403)
   try {
     // Keep repeated submissions private. There is no public lookup route.
-    const saved = await getDb().insert(signups).values({ email: parsed.data.email, joined: new Date() })
+    const source = normalizeSource(parsed.data.source)
+    const saved = await getDb().insert(signups).values({ email: parsed.data.email, joined: new Date(), source })
       .onConflictDoNothing().run()
     // Repeats and bot submissions never reach this, so each person hears once.
     if (saved.meta.changes > 0) {
-      alertNewSignup()
+      alertNewSignup(source)
       // Mail only goes out behind the bot check, so the form can't mail strangers in bulk.
       if (turnstileEnabled()) sendWelcomeEmail(parsed.data.email)
     }

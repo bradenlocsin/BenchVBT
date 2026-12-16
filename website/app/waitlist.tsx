@@ -5,6 +5,7 @@ import { Check, LoaderCircle } from "lucide-react"
 import { SiteLink } from "./identity"
 import { Current } from "./current"
 import { siteKeyFor } from "@/lib/turnstile-key"
+import { sourceFromVisit } from "@/lib/signup-source"
 
 type Turnstile = {
   render(container: HTMLElement, options: Record<string, unknown>): string
@@ -33,7 +34,19 @@ export function Waitlist({ motion }: { motion: boolean }) {
   const email = useRef<HTMLInputElement>(null)
   const check = useRef<HTMLDivElement>(null)
   const widget = useRef<string | null>(null)
+  const source = useRef("direct")
   const open = state !== "saved"
+
+  // Remember the first real source this tab arrived with, so moving around
+  // the page or reloading it doesn't turn a tagged visit into "direct".
+  useEffect(() => {
+    source.current = sourceFromVisit(location.href, document.referrer)
+    try {
+      const saved = sessionStorage.getItem("repvel-source")
+      if (saved && saved !== "direct") source.current = saved
+      else sessionStorage.setItem("repvel-source", source.current)
+    } catch {}
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -65,6 +78,7 @@ export function Waitlist({ motion }: { motion: boolean }) {
     e.preventDefault()
     if (state === "sending") return
     const data: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget))
+    data.source = source.current
     setState("sending")
     data["cf-turnstile-response"] = await turnstileToken(widget.current)
     const abort = new AbortController()

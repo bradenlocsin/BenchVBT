@@ -127,7 +127,7 @@ async function main() {
 
       // Verify schema without reading signup records or running migrations.
       wrangler(['d1', 'execute', 'DB', '--config', config, '--remote', '--command',
-        'SELECT email, joined_at FROM beta_signups LIMIT 0'])
+        'SELECT email, joined_at, source FROM beta_signups LIMIT 0'])
       assert.equal(approvedRelease(commit), release)
       console.log('Publishing', release, 'to', targets[name].name)
       wrangler(deploy)

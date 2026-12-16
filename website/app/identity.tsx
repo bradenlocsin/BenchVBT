@@ -1,3 +1,5 @@
+import { tagline } from "./structured-data"
+
 // Vinext's client navigation fails in this production bundle. Full page
 // navigation also keeps section links usable before React has hydrated.
 export function SiteLink(props: React.ComponentPropsWithoutRef<"a">) {
@@ -24,7 +26,7 @@ export function Footer() {
   return (
     <footer className="wrap footer">
       <Brand />
-      <span>© 2026 Repvel</span>
+      <span>{tagline} © 2026 Repvel</span>
       <nav aria-label="Footer">
         <SiteLink href="/privacy">Privacy</SiteLink>
         <SiteLink href="/support">Support</SiteLink>

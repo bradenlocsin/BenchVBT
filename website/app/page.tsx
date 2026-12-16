@@ -7,6 +7,7 @@ import { Footer } from "./identity"
 import { Hero, Navigation } from "./hero"
 import { Demo } from "./demo"
 import { Waitlist } from "./waitlist"
+import { structuredData } from "./structured-data"
 
 const questions = [
   ["What do I need to use Repvel?", "The beta requires an Apple Watch running watchOS 26 or later and a paired iPhone running iOS 26 or later. You can record sets on the watch without pulling out your phone."],
@@ -172,6 +173,7 @@ export default function Home() {
   }
   return (
     <div id="top" className={motion ? "site moving" : "site still"}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredData }} />
       <a className="skip" href="#main">Skip navigation</a>
       <Navigation />
       <main id="main">

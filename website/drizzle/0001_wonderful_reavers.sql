@@ -1,0 +1,1 @@
+ALTER TABLE `beta_signups` ADD `source` text;

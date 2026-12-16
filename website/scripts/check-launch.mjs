@@ -37,7 +37,12 @@ export async function checkPages(base, release) {
     assert.ok(html.includes('content="' + origin + '/assets/repvel-social.png"'), route + ' preview')
     assert.ok(!html.includes('repvel.tropic45.chatgpt.site'))
     assert.ok(!html.includes('noindex'))
+    assert.match(html, /Repvel is an Apple Watch app that estimates rep speed/, route + ' tagline')
     if (route === '/') {
+      const [, json] = html.match(/<script type="application\/ld\+json">([^<]*)<\/script>/) ?? []
+      assert.ok(json, 'structured data')
+      const types = JSON.parse(json)['@graph'].map(node => node['@type'])
+      assert.deepEqual(types, ['Organization', 'WebSite', 'MobileApplication'])
       assert.match(html, /id="waitlist"/)
       assert.match(html, /action="\/api\/waitlist"/)
       assert.match(html, /method="post"/i)
@@ -60,12 +65,15 @@ export async function checkPages(base, release) {
   const sitemap = await (await get('/sitemap.xml')).text()
   for (const route of pages) assert.ok(sitemap.includes('<loc>' + origin + route + '</loc>'))
   assert.match(await (await get('/robots.txt')).text(), /Sitemap: https:\/\/repvel\.app\/sitemap.xml/)
+  const llms = await get('/llms.txt')
+  assert.match(llms.headers.get('content-type') ?? '', /^text\/plain/, 'llms.txt type')
+  assert.match(await llms.text(), /^# Repvel\n/)
   for (const asset of ['repvel-social.png', 'watch.webp', 'Repvel-Story.png']) {
     const image = await get('/assets/' + asset)
     assert.match(image.headers.get('content-type') ?? '', /^image\//, asset + ' type')
     assert.ok((await image.arrayBuffer()).byteLength > 1000, asset + ' is empty')
   }
-  console.log('Pages, scripts, styles, metadata, sitemap and images passed.')
+  console.log('Pages, scripts, styles, metadata, structured data, sitemap, llms.txt and images passed.')
 }
 
 export async function checkLocal(config = 'dist/server/wrangler.json', release) {
@@ -134,7 +142,7 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
     }
     const token = '"cf-turnstile-response":"pass"'
     await signup('{"email":"invalid",' + token + '}', 400)
-    await signup('{"email":"Sample@example.com",' + token + '}', 200)
+    await signup('{"email":"Sample@example.com","source":"https://www.ChatGPT.com/?q=x",' + token + '}', 200)
     await signup('{"email":" sample@example.com ",' + token + '}', 200)
     await signup('{"email":"other@example.com","company":"bot",' + token + '}', 200)
     await signup('email=native%40example.com&cf-turnstile-response=pass', 200, 'application/x-www-form-urlencoded')
@@ -145,8 +153,10 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
     // A chunked body without Content-Length still can't exceed the cap.
     const big = new TextEncoder().encode('{"email":"a@example.com","company":"' + 'x'.repeat(5000) + '"}')
     await signup(new ReadableStream({ start(c) { c.enqueue(big); c.close() } }), 413, 'application/json', { duplex: 'half' })
-    const [rows] = JSON.parse(db('--command', 'SELECT email FROM beta_signups ORDER BY email'))
+    const [rows] = JSON.parse(db('--command', 'SELECT email, source FROM beta_signups ORDER BY email'))
     assert.deepEqual(rows.results.map(row => row.email), ['native@example.com', 'sample@example.com'])
+    // Sources are stored as short cleaned labels, and a missing one stays empty.
+    assert.deepEqual(rows.results.map(row => row.source), [null, 'chatgpt.com'])
     const deadline = Date.now() + 5000
     while (alerts.length < 2 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100))
     await new Promise(done => setTimeout(done, 500))
@@ -155,7 +165,7 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
       assert.equal(alert.title, 'New Repvel signup')
       assert.ok(!alert.body.includes('@'), 'alerts never include an address')
     }
-    for (const alert of alerts) assert.match(alert.body, /^Waitlist total: [12]$/)
+    for (const alert of alerts) assert.match(alert.body, /^Waitlist total: [12] · via (chatgpt\.com|unknown)$/)
     while (emails.length < 2 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100))
     assert.deepEqual(emails.map(email => email.to[0]).sort(), ['native@example.com', 'sample@example.com'],
       'one welcome email per new signup, none for repeats, bots or failed checks')
