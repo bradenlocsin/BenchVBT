@@ -100,6 +100,16 @@ The waitlist form promises: "We’ll only use your email to contact you about th
 - Any send to the waitlist as a list (invitations, announcements) must include `List-Unsubscribe` with an HTTPS endpoint and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, plus a visible unsubscribe link. The endpoint must accept POST and stop mail within 48 hours. None of this exists yet. Build it before the first list send.
 - Commercial (marketing) mail also needs a real postal address in the footer under CAN-SPAM. None has been supplied, and none should be invented.
 
+## Sending setup
+
+Live since 2026-12-16. A real form signup that day was delivered to an iCloud inbox.
+
+- **Provider:** Resend (account `repvelbeta`), domain `repvel.app` verified in North Virginia (us-east-1). Open and click tracking are off and receiving is not enabled. Don't turn on Resend receiving: its MX record would conflict with Zoho, which handles `beta@` and `privacy@`.
+- **DNS (Cloudflare, added by hand, not Resend's Auto configure):** TXT `resend._domainkey` (DKIM), CNAMEs `send` and `rsend` to `*.forge.rmta.net` (DNS only, never proxied) and TXT `_dmarc` `v=DMARC1; p=none;`. Zoho's MX, root SPF and `zmail._domainkey` are separate and must stay. Tighten DMARC to `quarantine` only after Gmail "Show original" shows SPF, DKIM and DMARC passing for both Resend and Zoho mail.
+- **Secrets on `repvel-production`:** `RESEND_API_KEY` (a sending-only key for `repvel.app`). Store or rotate it with `npx wrangler secret put RESEND_API_KEY --name repvel-production` from `website/` after loading `.env.repvel`. No release is needed. Without the key, signups still work and no email is sent.
+- **When it sends:** only for a new address (not duplicates), and only when `TURNSTILE_SECRET` is set, so bots can't trigger mail. Check deliveries in Resend → Emails.
+- **Local checks** never reach Resend: `node scripts/check-launch.mjs` points `RESEND_API_URL` at a fake receiver.
+
 ## Testing checklist
 
 1. `node --test tests/*.test.mjs` checks escaping, required content, the exact welcome text, the preheader, alt text, roles, banned CSS and markup, link hosts, HTML under 90 KB and `<style>` under 16,384 characters.
