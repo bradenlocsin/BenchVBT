@@ -4,7 +4,7 @@
 
 [repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Next — test alerts locally.
 
-Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, serving `ea0b18a`. Live check, mobile menu and demo passed. Always Use HTTPS turned on Dec 15 after review found plain HTTP serving 200; local Worker HTTP redirect and identity-header stripping pass `cf:check`, not yet deployed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
+Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, now serving `13a2c2f` (version `3a9448c7`). It adds a Worker HTTP→HTTPS redirect and strips `oai-authenticated-*` headers; Always Use HTTPS is on at the edge. Live check (now including plain HTTP), demo and asset loads passed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
 
 [Unsigned phone and standalone Watch archives](../project.yml) passed [checks](../scripts/check_testflight_archive.py) with [offline privacy](../Shared/PrivacyView.swift). Simulated double-app rejected. [Privacy](https://repvel.app/privacy) live. Enrollment, signing, upload and paired installation pending.
 
