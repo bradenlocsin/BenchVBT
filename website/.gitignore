@@ -43,3 +43,6 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Rendered email previews (node scripts/email-preview.mjs)
+/.email-previews/

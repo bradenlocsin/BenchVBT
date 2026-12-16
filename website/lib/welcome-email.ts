@@ -1,33 +1,7 @@
 import { env, waitUntil } from "cloudflare:workers"
+import { welcomeEmail } from "../emails/welcome.ts"
 
 const RESEND = "https://api.resend.com/emails"
-
-const subject = "You’re on the Repvel beta waitlist"
-const text = `Thanks for joining the Repvel beta waitlist.
-
-What happens next:
-- When beta spots open, we’ll email an invitation to this address. Joining the waitlist doesn’t guarantee a spot.
-- You’ll need an Apple Watch on watchOS 26 or later and an iPhone on iOS 26 or later.
-
-Didn’t sign up, or want off the list? Email privacy@repvel.app from this address and we’ll remove it.
-
-Repvel
-https://repvel.app
-
-You’re receiving this because this address was entered on the waitlist at repvel.app.`
-
-const html = `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#ffffff;color:#10161c;font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
-<div style="max-width:520px;margin:0 auto">
-<p style="font-size:20px;font-weight:600;margin:0 0 16px">Thanks for joining the Repvel beta waitlist.</p>
-<p style="margin:0 0 8px">What happens next:</p>
-<ul style="margin:0 0 16px;padding-left:20px">
-<li>When beta spots open, we’ll email an invitation to this address. Joining the waitlist doesn’t guarantee a spot.</li>
-<li>You’ll need an Apple Watch on watchOS 26 or later and an iPhone on iOS 26 or later.</li>
-</ul>
-<p style="margin:0 0 16px">Didn’t sign up, or want off the list? Email <a href="mailto:privacy@repvel.app" style="color:#0b7a5a">privacy@repvel.app</a> from this address and we’ll remove it.</p>
-<p style="margin:0 0 24px">Repvel<br><a href="https://repvel.app" style="color:#0b7a5a">repvel.app</a></p>
-<p style="margin:0;font-size:13px;color:#5b6670">You’re receiving this because this address was entered on the waitlist at repvel.app.</p>
-</div></body></html>`
 
 async function idempotencyKey(email: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email))
@@ -41,6 +15,8 @@ export function sendWelcomeEmail(email: string) {
   if (!key) return
   waitUntil((async () => {
     try {
+      // Branded HTML and plain-text parts; see emails/README.md.
+      const { subject, html, text } = welcomeEmail()
       // RESEND_API_URL exists only so local checks can use a fake service.
       await fetch(env.RESEND_API_URL || RESEND, {
         method: "POST",
