@@ -1,6 +1,7 @@
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
+import { addSecurityHeaders } from "../lib/security-headers.mjs";
 
 const worker = {
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
@@ -42,9 +43,10 @@ const worker = {
       };
     }
     const response = await runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
-    if (!env.REPVEL_RELEASE) return response;
-
     const result = new Response(response.body, response);
+    addSecurityHeaders(result.headers);
+    if (!env.REPVEL_RELEASE) return result;
+
     result.headers.set("X-Repvel-Release", env.REPVEL_RELEASE);
     if (url.hostname.endsWith(".workers.dev")) {
       result.headers.set("X-Robots-Tag", "noindex");

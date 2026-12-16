@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { securityHeaders } from '../lib/security-headers.mjs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
@@ -26,6 +27,9 @@ export async function checkPages(base, release) {
     if (release) {
       assert.equal(response.headers.get('x-repvel-release'), release, route + ' release mismatch')
       if (base.endsWith('.workers.dev')) assert.equal(response.headers.get('x-robots-tag'), 'noindex')
+    }
+    for (const [name, value] of Object.entries(securityHeaders)) {
+      assert.equal(response.headers.get(name), value, route + ' ' + name)
     }
     const html = await response.text()
     for (const match of html.matchAll(/(?:href|src)="(\/_next\/static\/[^"?#]+\.(?:js|css))"/g)) bundles.add(match[1])
@@ -122,6 +126,7 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
       })
       assert.equal(res.status, expected)
       assert.equal(res.headers.get('cache-control'), 'no-store')
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
       const text = await res.text()
       assert.ok(!text.includes('example.com'))
       if (type === 'application/json') assert.deepEqual(JSON.parse(text), { ok: expected === 200 })
