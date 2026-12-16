@@ -22,9 +22,9 @@ The [live demo](https://repvel.app/#demo) rendered on desktop and at 390 × 844.
 
 ## Domain records
 
-[Porkbun DNS](https://kb.porkbun.com/article/231-how-to-add-dns-records-on-porkbun) points the apex to A records `162.159.143.30` and `172.66.3.26`, with `www` CNAME `custom-domains.chatgpt.site` (TTL 300). Keep the ownership TXT records at `_openai-site-verification` and `_cf-custom-hostname` for both hosts. Use [Sites](https://learn.chatgpt.com/docs/sites/managing-a-site) for current values. Check mail DNS after any web DNS changes.
+**Cut over December 15, 2026, 23:07 MST.** Porkbun stays registrar with Cloudflare nameservers `alexandra` and `leo`. DNSSEC is off. `repvel.app` and `www.repvel.app` are [Worker Custom Domains](CLOUDFLARE.md#domain-cutover-and-recovery) of `repvel-production` serving `ea0b18a`. The www redirect happens in the [Worker](worker/index.ts). Mail, wildcard and Sites verification records were copied unchanged and are DNS-only.
 
-Prefer reverting to a working deployment for recovery. The pre-launch state was a parked apex ALIAS to `pixie.porkbun.com` (TTL 600) and no explicit www entry, with the existing parking wildcard. Restoring parking takes the site offline.
+To roll back to Sites, remove both Custom Domains, then restore apex A records `162.159.143.30` and `172.66.3.26` and `www` CNAME `custom-domains.chatgpt.site`, DNS-only. Keep `_openai-site-verification` and `_cf-custom-hostname` while Sites remains a fallback. Check mail DNS after any web DNS change.
 
 ## Mail
 
