@@ -227,6 +227,8 @@ h3{font-weight:540;line-height:1.25;font-size:clamp(1.18rem,1.56vw,1.56rem);lett
 #email{border:1px solid #4b5a64;border-radius:10px;background:#081218b3;font-size:1rem;min-height:54px;text-align:left;min-width:0;flex:1;padding-inline:18px}
 #email::placeholder{color:#a7b6c2}
 .signup [role=alert]{color:#ffb29a;font-size:.95rem;margin-top:11px}
+.turnstile{display:flex;justify-content:center}
+.turnstile iframe{margin-top:12px}
 .fineprint{color:#9bb0b9;font-size:.875rem;margin-top:17px;line-height:1.5}
 .saved{min-height:133px;padding-top:30px;line-height:1.6;color:var(--copy)}
 .saved p:first-child{display:flex;gap:8px;align-items:center;justify-content:center;font-size:1.18rem;color:var(--mint);margin-bottom:10px}

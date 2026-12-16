@@ -35,6 +35,10 @@ const localBindingConfig = {
         },
       ]
     : [],
+  // Mirrors the per-IP waitlist limit so local checks exercise it.
+  ratelimits: [
+    { name: "SIGNUP_LIMIT", namespace_id: "1003", simple: { limit: 12, period: 60 as const } },
+  ],
 };
 
 export default defineConfig(async ({ command }) => {

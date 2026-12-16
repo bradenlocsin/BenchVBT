@@ -72,22 +72,38 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
   const db = (...options) => execFileSync(process.execPath,
     [...args, 'd1', 'execute', 'DB', ...local, '--json', ...options], { env, encoding: 'utf8' })
   let worker
-  // A fake ntfy topic records owner alerts so no real push is ever sent.
-  const alerts = []
+  // Fake ntfy, Turnstile and Resend services, so nothing real is pushed,
+  // verified or mailed. The token "pass" passes the bot check; others fail.
+  const alerts = [], emails = []
   const receiver = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk })
-    req.on('end', () => { alerts.push({ title: req.headers.title, body }); res.end('ok') })
+    req.on('end', () => {
+      if (req.url === '/siteverify') {
+        const form = new URLSearchParams(body)
+        res.setHeader('Content-Type', 'application/json')
+        return res.end(JSON.stringify({ success: form.get('secret') === 'test-secret' && form.get('response') === 'pass' }))
+      }
+      if (req.url === '/emails') {
+        emails.push({ auth: req.headers.authorization, key: req.headers['idempotency-key'], ...JSON.parse(body) })
+        res.setHeader('Content-Type', 'application/json')
+        return res.end('{"id":"fake"}')
+      }
+      alerts.push({ title: req.headers.title, body })
+      res.end('ok')
+    })
   })
   try {
     receiver.listen(0, '127.0.0.1')
     await once(receiver, 'listening')
-    const alertUrl = 'http://127.0.0.1:' + receiver.address().port + '/repvel-test'
+    const fake = 'http://127.0.0.1:' + receiver.address().port
+    const vars = ['SIGNUP_ALERT_URL:' + fake + '/repvel-test', 'TURNSTILE_SECRET:test-secret',
+      'TURNSTILE_VERIFY_URL:' + fake + '/siteverify', 'RESEND_API_KEY:test-key', 'RESEND_API_URL:' + fake + '/emails']
     for (const file of readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort()) {
       db('--file', join('drizzle', file))
     }
     worker = spawn(process.execPath, [...args, 'dev', ...local, '--ip', '127.0.0.1',
-      '--port', '0', '--inspector-port', '0', '--var', 'SIGNUP_ALERT_URL:' + alertUrl], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+      '--port', '0', '--inspector-port', '0', ...vars.flatMap(v => ['--var', v])], { env, stdio: ['ignore', 'pipe', 'inherit'] })
     const base = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Local preview timed out')), 30000)
       worker.once('exit', () => { clearTimeout(timer); reject(new Error('Local preview exited')) })
@@ -99,10 +115,10 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
       })
     })
     await checkPages(base, release)
-    const signup = async (body, expected, type = 'application/json') => {
+    const signup = async (body, expected, type = 'application/json', extra = {}) => {
       const res = await fetch(base + '/api/waitlist', {
         method: 'POST', body, headers: { 'Content-Type': type, Origin: base },
-        redirect: 'error', signal: AbortSignal.timeout(5000),
+        redirect: 'error', signal: AbortSignal.timeout(5000), ...extra,
       })
       assert.equal(res.status, expected)
       assert.equal(res.headers.get('cache-control'), 'no-store')
@@ -111,12 +127,19 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
       if (type === 'application/json') assert.deepEqual(JSON.parse(text), { ok: expected === 200 })
       else assert.match(text, expected === 200 ? /on the waitlist/ : /Check your email/)
     }
-    await signup('{"email":"invalid"}', 400)
-    await signup('{"email":"Sample@example.com"}', 200)
-    await signup('{"email":" sample@example.com "}', 200)
-    await signup('{"email":"other@example.com","company":"bot"}', 200)
-    await signup('email=native%40example.com', 200, 'application/x-www-form-urlencoded')
-    await signup('email=invalid', 400, 'application/x-www-form-urlencoded')
+    const token = '"cf-turnstile-response":"pass"'
+    await signup('{"email":"invalid",' + token + '}', 400)
+    await signup('{"email":"Sample@example.com",' + token + '}', 200)
+    await signup('{"email":" sample@example.com ",' + token + '}', 200)
+    await signup('{"email":"other@example.com","company":"bot",' + token + '}', 200)
+    await signup('email=native%40example.com&cf-turnstile-response=pass', 200, 'application/x-www-form-urlencoded')
+    await signup('email=invalid&cf-turnstile-response=pass', 400, 'application/x-www-form-urlencoded')
+    // Failed or missing bot checks save nothing and mail no one.
+    await signup('{"email":"nocheck@example.com"}', 403)
+    await signup('{"email":"badcheck@example.com","cf-turnstile-response":"fail"}', 403)
+    // A chunked body without Content-Length still can't exceed the cap.
+    const big = new TextEncoder().encode('{"email":"a@example.com","company":"' + 'x'.repeat(5000) + '"}')
+    await signup(new ReadableStream({ start(c) { c.enqueue(big); c.close() } }), 413, 'application/json', { duplex: 'half' })
     const [rows] = JSON.parse(db('--command', 'SELECT email FROM beta_signups ORDER BY email'))
     assert.deepEqual(rows.results.map(row => row.email), ['native@example.com', 'sample@example.com'])
     const deadline = Date.now() + 5000
@@ -128,7 +151,26 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
       assert.ok(!alert.body.includes('@'), 'alerts never include an address')
     }
     for (const alert of alerts) assert.match(alert.body, /^Waitlist total: [12]$/)
-    console.log('Local signup, validation, duplicate handling, native form fallback and owner alerts passed.')
+    while (emails.length < 2 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100))
+    assert.deepEqual(emails.map(email => email.to[0]).sort(), ['native@example.com', 'sample@example.com'],
+      'one welcome email per new signup, none for repeats, bots or failed checks')
+    for (const email of emails) {
+      assert.equal(email.auth, 'Bearer test-key')
+      assert.equal(email.from, 'Repvel <beta@repvel.app>')
+      assert.match(email.key, /^welcome-[0-9a-f]{40}$/)
+      assert.ok(!email.key.includes('example'), 'idempotency keys never carry the address')
+      assert.match(email.text, /privacy@repvel\.app/)
+      assert.match(email.html, /privacy@repvel\.app/)
+    }
+    // The per-IP limit turns a burst away before it reaches the database.
+    let limited = false
+    for (let i = 0; i < 15 && !limited; i++) {
+      const res = await fetch(base + '/api/waitlist', { method: 'POST', body: '{}',
+        headers: { 'Content-Type': 'application/json', Origin: base }, signal: AbortSignal.timeout(5000) })
+      limited = res.status === 429
+    }
+    assert.ok(limited, 'a burst of signups is rate limited')
+    console.log('Local signup, validation, bot check, size cap, rate limit, duplicates, native form, owner alerts and welcome emails passed.')
   } finally {
     if (worker && worker.exitCode === null && !worker.signalCode) {
       const stopped = once(worker, 'exit')

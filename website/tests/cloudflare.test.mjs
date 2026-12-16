@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { checkPages } from '../scripts/check-launch.mjs'
-import { databaseId, parseRelease, readSettings, workerConfig } from '../scripts/cloudflare.mjs'
+import { databaseId, parseRelease, readSettings, turnstileSiteKey, workerConfig } from '../scripts/cloudflare.mjs'
 
 const preview = { name: 'repvel-waitlist-preview', uuid: '11111111-1111-4111-8111-111111111111' }
 const production = { name: 'repvel-waitlist-production', uuid: '22222222-2222-4222-8222-222222222222' }
@@ -46,8 +46,16 @@ test('preview and production stay separate and omit route and migration manageme
     assert.equal(config.routes, undefined)
     assert.equal(config.migrations, undefined)
     assert.deepEqual(config.compatibility_flags, ['nodejs_compat'])
+    assert.deepEqual(config.ratelimits, [{ name: 'SIGNUP_LIMIT',
+      namespace_id: target === 'production' ? '1001' : '1002', simple: { limit: 12, period: 60 } }])
   }
   assert.throws(() => workerConfig({ ...built, d1_databases: [] }, 'preview', preview.uuid, 'abc1234'))
+})
+
+test('the Turnstile test key cannot be mistaken for a real one', () => {
+  assert.equal(turnstileSiteKey('export const TURNSTILE_SITE_KEY = TEST_TURNSTILE_SITE_KEY'), '1x00000000000000000000AA')
+  assert.equal(turnstileSiteKey('export const TURNSTILE_SITE_KEY = "0x4AAAAAAAreal"'), '0x4AAAAAAAreal')
+  assert.throws(() => turnstileSiteKey('nothing here'))
 })
 
 test('a healthy response from an older deployment cannot pass release verification', async t => {

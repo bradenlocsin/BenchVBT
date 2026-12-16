@@ -9,8 +9,8 @@ import { parseEnv } from 'node:util'
 import { checkLive, checkLocal, checkPages } from './check-launch.mjs'
 
 const targets = {
-  preview: { name: 'repvel-preview', database: 'repvel-waitlist-preview' },
-  production: { name: 'repvel-production', database: 'repvel-waitlist-production' },
+  preview: { name: 'repvel-preview', database: 'repvel-waitlist-preview', limiter: '1002' },
+  production: { name: 'repvel-production', database: 'repvel-waitlist-production', limiter: '1001' },
 }
 
 export function parseRelease(args) {
@@ -44,7 +44,7 @@ export function workerConfig(built, target, id, release) {
   assert.deepEqual(built.d1_databases.map(db => db.binding), ['DB'])
   assert.equal(built.main, 'index.js')
   assert.equal(built.assets.directory, '../client')
-  const { name, database } = targets[target]
+  const { name, database, limiter } = targets[target]
   // Copy build settings only. Domains are attached once in the Cloudflare dashboard.
   return {
     name, main: built.main, no_bundle: built.no_bundle, rules: built.rules,
@@ -52,7 +52,16 @@ export function workerConfig(built, target, id, release) {
     assets: built.assets, workers_dev: target === 'preview', preview_urls: false,
     vars: { REPVEL_RELEASE: release },
     d1_databases: [{ binding: 'DB', database_name: database, database_id: id }],
+    // Twelve waitlist posts a minute per IP, counted per Cloudflare location.
+    ratelimits: [{ name: 'SIGNUP_LIMIT', namespace_id: limiter, simple: { limit: 12, period: 60 } }],
   }
+}
+
+const TEST_KEY = '1x00000000000000000000AA'
+export function turnstileSiteKey(text = readFileSync('lib/turnstile-key.ts', 'utf8')) {
+  const match = text.match(/export const TURNSTILE_SITE_KEY = (?:"([^"]+)"|TEST_TURNSTILE_SITE_KEY)/)
+  assert.ok(match, 'TURNSTILE_SITE_KEY not found')
+  return match[1] ?? TEST_KEY
 }
 
 const run = (cmd, args, options = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...options })
@@ -85,6 +94,8 @@ async function verify(target, subdomain, release) {
 async function main() {
   const { dryRun, target, commit, firstInstall } = parseRelease(process.argv.slice(2))
   const release = dryRun ? 'local-check' : approvedRelease(commit)
+  if (!dryRun) assert.notEqual(turnstileSiteKey(), TEST_KEY,
+    'Put the real Turnstile site key in lib/turnstile-key.ts before publishing')
   const settings = dryRun ? {} : readSettings(readFileSync('.env.repvel', 'utf8'))
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' }
   if (!dryRun) env.CLOUDFLARE_ACCOUNT_ID = settings.account

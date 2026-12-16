@@ -34,7 +34,7 @@ export default function Privacy() {
       id: "website", label: "Website and waitlist", content: <>
         <p>The demo uses sample data. Your browser saves your motion preference on this device. Clear site data in your browser to reset it.</p>
         <p>If you join the waitlist, we store your email address and signup time to manage invitations and contact you about the Repvel beta. We keep the entry until you request removal or the beta ends, whichever comes first.</p>
-        <p>We use ChatGPT Sites and Cloudflare to serve the website and run the waitlist. They process website requests, including network and browser information. Zoho Mail processes your address and messages when you email us. We keep support messages for as long as needed to resolve your request.</p>
+        <p>We use ChatGPT Sites and Cloudflare to serve the website and run the waitlist. They process website requests, including network and browser information. Cloudflare Turnstile checks that a waitlist signup comes from a person. Resend sends the waitlist confirmation email, so it processes your address and that message. Zoho Mail processes your address and messages when you email us. We keep support messages for as long as needed to resolve your request.</p>
       </>,
     },
     {

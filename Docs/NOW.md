@@ -2,7 +2,7 @@
 
 ## Beta readiness · 2026-12-15
 
-[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Owner [phone alert](../website/LAUNCH.md#waitlist-follow-up) per new signup is live: `86945f7` (version `a79f63fc`) pushes to a private ntfy topic in the `SIGNUP_ALERT_URL` secret, total only. One production test signup alerted and was deleted; waitlist back to 0. Next — visitor confirmation emails if wanted.
+[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Owner [phone alert](../website/LAUNCH.md#waitlist-follow-up) per new signup is live: `86945f7` (version `a79f63fc`) pushes to a private ntfy topic in the `SIGNUP_ALERT_URL` secret, total only. One production test signup alerted and was deleted; waitlist back to 0. [Welcome email and spam protection](../website/LAUNCH.md#waitlist-follow-up) (Turnstile, 12/min per-IP limit, 4 KB body cap, Resend) built locally; `cf:check` passed with fake services. Uncommitted, not deployed. Next — owner creates the Turnstile widget and Resend domain, then the site key goes in code.
 
 Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, now serving `86945f7` (version `a79f63fc`). It adds a Worker HTTP→HTTPS redirect and strips `oai-authenticated-*` headers; Always Use HTTPS is on at the edge. Live check (now including plain HTTP), demo and asset loads passed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
 
