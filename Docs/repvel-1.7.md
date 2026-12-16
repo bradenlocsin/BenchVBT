@@ -74,6 +74,26 @@ In Debug, use `-demo` to open isolated example history. Add any one of the follo
 
 The watch simulator accepts `-watchExample` followed by `setup`, `saved`, `fix`, `ready`, `live`, `ohp`, `backup` or `settings`. These are read-only previews. The in-app practice workout works independently without developer flags.
 
+## TestFlight packaging · December 15, 2026
+
+Use the **BenchVBTPhone** scheme for TestFlight. Its Release archive embeds the Watch app and the Lock Screen extension. The **BenchVBT** scheme uses the separate WatchArchive configuration for a Watch-only archive. Leave the scheme's configuration selected. Both use the existing local signing configuration.
+
+For an offline inspection from the repository root, run the following with the local configuration already present.
+
+```sh
+xcodegen generate
+mkdir -p build
+out=$(mktemp -d "$PWD/build/testflight.XXXXXX")
+xcodebuild -project BenchVBT.xcodeproj -scheme BenchVBTPhone \
+  -destination 'generic/platform=iOS' -archivePath "$out/Repvel.xcarchive" \
+  CODE_SIGNING_ALLOWED=NO archive
+python3 scripts/check_testflight_archive.py "$out/Repvel.xcarchive"
+```
+
+The [archive check](../scripts/check_testflight_archive.py) checks the main application path, embedded products, identifiers, versions, usage strings and privacy declarations. This local archive is unsigned. For distribution, select the enrolled team for all three targets, verify HealthKit provisioning and confirm the bundle identifiers match the app record. Use **Product → Archive** in Xcode for a generic iOS device with normal signing. Validate in Organizer before [uploading to App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). Choose a build eligible for [external testing](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/). Check the public privacy policy URL and compare it with Settings → Privacy policy on both devices.
+
+Both apps declare the [file timestamp reason](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) for pruning saved traces. New Watch recordings use set start as the time origin across sensor changes. Legacy keys `bootReference`, `bootReferenceSeconds` and CSV `boot_unix_s` still give the reference to add to sample times to obtain wall time. Older records retain their previous origin.
+
 ## Story cards and icons in build 10
 
 In Set details, tap Share. Drag across or up the preview and release. The report should follow the drag, the light should move, and the report should settle in the middle. With Reduce Motion on, the preview stays still. The PNG always uses the neutral position. Its centered report occupies 78% of the width of a 1080 × 1920 image, with about 119 pixels on each side and 281 pixels above and below. Check the actual Instagram Story composer on your device with a ten-rep set and multiple PRs. Check the wordmark, rightmost number, entire chart, records and footer before posting.

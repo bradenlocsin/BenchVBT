@@ -10,9 +10,12 @@ final class RepPipeline: @unchecked Sendable {
     private let arcDetector: ArcRepDetector?
     private var latestGravity: Vec3?
     private var recorder: DebugRecorder?
+    private let setStartUptime: TimeInterval
     private var closed = false
 
-    init(config: RepDetectorConfig, arcConfig: ArcDetectorConfig? = nil, recordDebug: Bool, metadata: DebugRecorder.Metadata) {
+    init(config: RepDetectorConfig, arcConfig: ArcDetectorConfig? = nil, recordDebug: Bool,
+         metadata: DebugRecorder.Metadata, setStartUptime: TimeInterval) {
+        self.setStartUptime = setStartUptime
         detector = RepDetector(config: config)
         arcDetector = arcConfig.map { ArcRepDetector(config: $0) }
         recorder = recordDebug ? DebugRecorder(metadata: metadata, config: config) : nil
@@ -24,7 +27,8 @@ final class RepPipeline: @unchecked Sendable {
         lock.withLock {
             guard !closed else { return [] }
             var out: [RepResult] = []
-            for f in frames {
+            for var f in frames {
+                f.t -= setStartUptime
                 let a = VerticalProjection.upwardAcceleration(userAcceleration: f.userAcceleration, gravity: f.gravity)
                 latestGravity = f.gravity
                 recorder?.recordMotion(f, verticalAccel: a)
@@ -41,7 +45,8 @@ final class RepPipeline: @unchecked Sendable {
     func ingestRaw(_ frames: [RawAccelFrame]) {
         lock.withLock {
             guard recorder != nil else { return }
-            for f in frames {
+            for var f in frames {
+                f.t -= setStartUptime
                 let a = latestGravity.map {
                     VerticalProjection.upwardAcceleration(rawAcceleration: f.acceleration, gravity: $0)
                 }

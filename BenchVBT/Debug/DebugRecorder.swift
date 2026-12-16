@@ -9,7 +9,7 @@ struct DebugRecorder {
         var weightLb: Double
         var exercise: String = Exercise.benchPress.rawValue
         var source: String
-        /// Wall-clock time corresponding to sensor timestamp 0 (boot). Sensor t + this = wall clock.
+        /// Legacy key for sensor time zero. New recordings use set start, older ones used boot.
         var bootReference: Date
         /// What happened around the set: where it was started and ended from, and workout or
         /// sensor problems (e.g. why it ran at 100 Hz). "HH:mm:ss message", oldest first.

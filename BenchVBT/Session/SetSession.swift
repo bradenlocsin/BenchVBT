@@ -65,7 +65,7 @@ final class SetSession {
 
     private func resetTimeline() {
         timeline = SetTimeline(exercise: exercise, threshold: thresholdPercent, build: Self.build,
-                               bootReference: Date().addingTimeInterval(-ProcessInfo.processInfo.systemUptime))
+                               bootReference: setStart)
     }
 
     private var pipeline: RepPipeline?
@@ -73,6 +73,8 @@ final class SetSession {
     private var setID = UUID()
     private var streamToken = UUID()
     private var setStart = Date()
+    // Use one clock across sensor switches. Device uptime stays on the watch.
+    private var setStartUptime: TimeInterval = 0
     private var recordDebug = false
     /// When the workout last ended; cleared when a set starts. Mirrored to the phone.
     private var workoutEndedAt: Date?
@@ -129,12 +131,13 @@ final class SetSession {
         statusMessage = nil
         discardBuffer()
         bufferTrace = UserDefaults.standard.bool(forKey: SettingsKeys.traceBuffer)
-        resetTimeline()
         // Before the first publish: the phone's End Set names the set by this start time,
         // so publishing the previous set's date would make an End Set tapped during
         // "Starting on watch" never match.
         setID = UUID()
         setStart = Date()
+        setStartUptime = ProcessInfo.processInfo.systemUptime
+        resetTimeline()
         let attempt = setID
         publishLive()
 
@@ -250,7 +253,8 @@ final class SetSession {
             setStart: setStart, weightLb: weightLb, exercise: exercise.rawValue, source: streamer.kind.rawValue,
             bootReference: Date(timeIntervalSince1970: timeline.measurement.bootReferenceSeconds),
             setID: setID, build: Self.build, segment: generation)
-        let pipeline = RepPipeline(config: config, arcConfig: exercise.arcConfig, recordDebug: recordDebug || bufferTrace, metadata: meta)
+        let pipeline = RepPipeline(config: config, arcConfig: exercise.arcConfig, recordDebug: recordDebug || bufferTrace,
+                                   metadata: meta, setStartUptime: setStartUptime)
         self.pipeline = pipeline
         self.streamer = streamer
 

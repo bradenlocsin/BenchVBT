@@ -327,6 +327,12 @@ struct SettingsView: View {
 
             LabeledContent("Version", value: appVersion)
             NavigationLink {
+                PrivacyView()
+            } label: {
+                Label("Privacy policy", systemImage: "hand.raised")
+            }
+            .accessibilityIdentifier("settings.privacy")
+            NavigationLink {
                 UpdateLogView()
             } label: {
                 Label("Update log", systemImage: "list.bullet.clipboard")

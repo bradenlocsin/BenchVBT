@@ -35,6 +35,13 @@ final class WorkoutFlowTests: XCTestCase {
         XCTAssertFalse(reopened.buttons["welcome.continue"].exists)
     }
 
+    func testPrivacyAvailableInSettings() {
+        let ui = app("-tab", "settings", "-scrollTo", "about")
+        tap(ui.buttons["settings.privacy"])
+        XCTAssertTrue(ui.staticTexts["Your training log"].waitForExistence(timeout: 8))
+        XCTAssertTrue(ui.navigationBars["Privacy policy"].exists)
+    }
+
     func testUpgradeShowsReleaseOnlyOnce() {
         let ui = app("-upgrade")
         XCTAssertTrue(ui.navigationBars["What's new in 1.7.1"].waitForExistence(timeout: 12))

@@ -57,6 +57,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Saves raw vertical accel + rep boundaries for each set. Pull with ./pull-debug.sh on your Mac.")
             }
+            NavigationLink("Privacy policy") { PrivacyView() }
         }
         .navigationTitle("Settings")
         .onAppear { latestDump = DebugRecorder.latestDump(); traceIDs = TraceStore.prune() }

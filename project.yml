@@ -7,6 +7,11 @@ options:
   createIntermediateGroups: true
   developmentLanguage: en
 
+configs:
+  Debug: debug
+  Release: release
+  WatchArchive: release
+
 # Team ID + base bundle ID live in Config/Local.xcconfig (git-ignored, written by
 # refresh.sh) so the project file itself has nothing personal in it.
 #   iPhone app: $(BENCHVBT_BUNDLE_ID)
@@ -14,6 +19,7 @@ options:
 configFiles:
   Debug: Config/Local.xcconfig
   Release: Config/Local.xcconfig
+  WatchArchive: Config/Local.xcconfig
 
 settings:
   base:
@@ -61,11 +67,15 @@ targets:
         # Independent watch app with an optional iPhone companion (for WatchConnectivity).
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(BENCHVBT_BUNDLE_ID)
-        INFOPLIST_KEY_NSHealthShareUsageDescription: Repvel reads workout data to run a strength-training session.
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Repvel saves your strength workouts to Health.
-        INFOPLIST_KEY_NSMotionUsageDescription: Repvel uses wrist motion to measure bar velocity.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Repvel requests workout, heart rate and active energy access for your strength training sessions.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Repvel saves strength workouts and active energy to Health.
+        INFOPLIST_KEY_NSMotionUsageDescription: Repvel uses wrist motion to count reps and estimate rep speed.
         TARGETED_DEVICE_FAMILY: "4"
-        SKIP_INSTALL: NO
+        # The phone archive embeds this app. A second top-level app makes it generic.
+        SKIP_INSTALL: YES
+      configs:
+        WatchArchive:
+          SKIP_INSTALL: NO
 
   BenchVBTPhone:
     type: application
@@ -157,7 +167,7 @@ schemes:
     run:
       config: Debug
     archive:
-      config: Release
+      config: WatchArchive
   BenchVBTPhone:
     build:
       targets:

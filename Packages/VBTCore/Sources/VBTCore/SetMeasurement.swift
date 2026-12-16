@@ -42,6 +42,7 @@ public struct SetMeasurement: Codable, Hashable, Sendable {
     public var sources: [String]
     public var target: TargetEvent
     public var detections: [DetectionTiming]
+    /// Legacy wire key. Add to sample times for Unix time. New Watch captures use set start as zero.
     public var bootReferenceSeconds: Double
 
     public init(build: String, exercise: Exercise, sources: [String], target: TargetEvent,
