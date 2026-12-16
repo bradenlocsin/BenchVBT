@@ -2,7 +2,7 @@
 
 ## Beta readiness · 2026-12-15
 
-[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Next — test alerts locally.
+[repvel.app](https://repvel.app) live. [Waitlist](../website/LAUNCH.md#waitlist-follow-up) storage verified. Owner phone alert per new signup [built locally](../website/LAUNCH.md#waitlist-follow-up): ntfy push, total only, `cf:check` passed with a fake receiver. Uncommitted, not deployed. Next — owner subscribes in ntfy, then approve setting `SIGNUP_ALERT_URL` and a production release.
 
 Website · **On Cloudflare since Dec 15 23:07.** [repvel.app and www](../website/LAUNCH.md#domain-records) are custom domains of `repvel-production`, now serving `13a2c2f` (version `3a9448c7`). It adds a Worker HTTP→HTTPS redirect and strips `oai-authenticated-*` headers; Always Use HTTPS is on at the edge. Live check (now including plain HTTP), demo and asset loads passed. Zoho MX, SPF, DKIM unchanged. New waitlist started empty per owner; Sites still holds earlier signups and its old URL may still accept them. Next — reconcile Sites signups privately, then decide when to retire Sites.
 

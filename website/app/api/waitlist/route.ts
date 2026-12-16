@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getDb } from "@/db"
 import { signups } from "@/db/schema"
+import { alertNewSignup } from "@/lib/signup-alert"
 
 const submission = z.object({
   email: z.string().trim().max(254).email().toLowerCase(),
@@ -40,8 +41,10 @@ export async function POST(request: Request) {
   if (parsed.data.company) return result(200)
   try {
     // Keep repeated submissions private. There is no public lookup route.
-    await getDb().insert(signups).values({ email: parsed.data.email, joined: new Date() })
+    const saved = await getDb().insert(signups).values({ email: parsed.data.email, joined: new Date() })
       .onConflictDoNothing().run()
+    // Repeats and bot submissions never reach this, so each person alerts once.
+    if (saved.meta.changes > 0) alertNewSignup()
     return result(200)
   } catch {
     // Neither emails nor database exceptions belong in client responses or logs.

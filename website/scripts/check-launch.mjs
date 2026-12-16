@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { once } from 'node:events'
+import { createServer } from 'node:http'
 
 const origin = 'https://repvel.app'
 const pages = ['/', '/privacy', '/support']
@@ -71,12 +72,22 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
   const db = (...options) => execFileSync(process.execPath,
     [...args, 'd1', 'execute', 'DB', ...local, '--json', ...options], { env, encoding: 'utf8' })
   let worker
+  // A fake ntfy topic records owner alerts so no real push is ever sent.
+  const alerts = []
+  const receiver = createServer((req, res) => {
+    let body = ''
+    req.on('data', chunk => { body += chunk })
+    req.on('end', () => { alerts.push({ title: req.headers.title, body }); res.end('ok') })
+  })
   try {
+    receiver.listen(0, '127.0.0.1')
+    await once(receiver, 'listening')
+    const alertUrl = 'http://127.0.0.1:' + receiver.address().port + '/repvel-test'
     for (const file of readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort()) {
       db('--file', join('drizzle', file))
     }
     worker = spawn(process.execPath, [...args, 'dev', ...local, '--ip', '127.0.0.1',
-      '--port', '0', '--inspector-port', '0'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
+      '--port', '0', '--inspector-port', '0', '--var', 'SIGNUP_ALERT_URL:' + alertUrl], { env, stdio: ['ignore', 'pipe', 'inherit'] })
     const base = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Local preview timed out')), 30000)
       worker.once('exit', () => { clearTimeout(timer); reject(new Error('Local preview exited')) })
@@ -108,13 +119,23 @@ export async function checkLocal(config = 'dist/server/wrangler.json', release) 
     await signup('email=invalid', 400, 'application/x-www-form-urlencoded')
     const [rows] = JSON.parse(db('--command', 'SELECT email FROM beta_signups ORDER BY email'))
     assert.deepEqual(rows.results.map(row => row.email), ['native@example.com', 'sample@example.com'])
-    console.log('Local signup, validation, duplicate handling and native form fallback passed.')
+    const deadline = Date.now() + 5000
+    while (alerts.length < 2 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100))
+    await new Promise(done => setTimeout(done, 500))
+    assert.equal(alerts.length, 2, 'one owner alert per new signup, none for repeats or bots')
+    for (const alert of alerts) {
+      assert.equal(alert.title, 'New Repvel signup')
+      assert.ok(!alert.body.includes('@'), 'alerts never include an address')
+    }
+    for (const alert of alerts) assert.match(alert.body, /^Waitlist total: [12]$/)
+    console.log('Local signup, validation, duplicate handling, native form fallback and owner alerts passed.')
   } finally {
     if (worker && worker.exitCode === null && !worker.signalCode) {
       const stopped = once(worker, 'exit')
       worker.kill('SIGTERM')
       await stopped
     }
+    receiver.close()
     rmSync(dir, { recursive: true, force: true })
   }
 }
